@@ -1,5 +1,5 @@
 {
-  "appId": "io.github.foragelog.app",
+  "appId": "io.github.pronsutin.foragelog",
   "appName": "Forage Log",
   "webDir": "app",
   "server": {
