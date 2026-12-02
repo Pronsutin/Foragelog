@@ -15,6 +15,10 @@ grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application andro
 # every build gets a higher version so it installs over the previous one
 sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"0.1.${RUN}\"/" "$GRADLE"
 
+# tell the app which build it is, so it can notice newer releases
+sed -i "s/^const BUILD = 0;/const BUILD = ${RUN};/" app/index.html
+grep -q "^const BUILD = ${RUN};" app/index.html
+
 # app icon, drawn from the SVG files (needs rsvg-convert)
 for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   d=${pair%%:*}; px=${pair##*:}

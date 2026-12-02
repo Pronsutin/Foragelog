@@ -15,8 +15,11 @@ Data is kept in the browser on each device (IndexedDB). There are no accounts, n
 
 ## Run it on your Bazzite computer
 
+Get the code with git, so it can update itself later:
+
 ```bash
-cd ~/foragelog            # the folder with forage_sync.py and app/
+git clone https://github.com/Pronsutin/Foragelog.git ~/foragelog
+cd ~/foragelog
 python3 forage_sync.py --token pick-a-secret
 ```
 
@@ -30,9 +33,11 @@ sudo firewall-cmd --permanent --add-port=8765/tcp && sudo firewall-cmd --reload
 
 On each phone, open `http://<computer-ip>:8765` (run `ip -4 addr` to find the IP, e.g. 192.168.1.20). Then go to Setup, enter the token, and type a name for each person.
 
-Shared data is kept in `~/.local/share/foragelog/data.json`, with a daily backup copy in `backups/` (the last 60 days are kept).
+Shared data is kept in `~/.local/share/foragelog/data.json`, with a daily backup copy in `backups/` (the last 60 days are kept). The data lives outside the code folder, so updating or even deleting `~/foragelog` never touches it.
 
-### Start automatically at login
+### Run in the background and update itself
+
+This starts the server when you log in. It also restarts it once a day, and every start first downloads the newest version from GitHub. After that you never have to update the computer by hand.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -41,8 +46,13 @@ cat > ~/.config/systemd/user/foragelog.service <<EOF
 Description=Forage Log sync
 
 [Service]
+# get the newest version first (the "-" means: carry on if offline)
+ExecStartPre=-/usr/bin/git -C %h/foragelog pull --ff-only -q
 ExecStart=/usr/bin/python3 %h/foragelog/forage_sync.py --token pick-a-secret
-Restart=on-failure
+Restart=always
+RestartSec=5
+# restart once a day, which also pulls updates
+RuntimeMaxSec=1d
 
 [Install]
 WantedBy=default.target
@@ -51,6 +61,8 @@ systemctl --user daemon-reload
 systemctl --user enable --now foragelog.service
 loginctl enable-linger $USER   # keep it running even when you're logged out
 ```
+
+To update right away: `systemctl --user restart foragelog`. To see what it's doing: `journalctl --user -u foragelog -e`.
 
 ## How sync works
 
@@ -72,6 +84,7 @@ Use Setup → Import old logbook (CSV), with columns `date,location,species,lite
 
 GitHub builds the app automatically whenever the code changes (see `.github/workflows/android.yml`). Each build appears under **Releases** in the repository as `ForageLog-<number>.apk`.
 
+- **Updates:** once a day the app checks GitHub for a newer build. If there is one, a banner on the Log tab has an **Update** button that downloads it, and you tap Install. Setup → *Check for updates* checks right away.
 - **Install:** open the Releases page on your phone and download the newest APK. Tap it to install; Android will ask you to allow installing from your browser once. A newer build installs over the old one and keeps your data.
 - **First start:** go to Setup and enter the server address (`http://192.168.x.x:8765`), the token and your name. Your data comes over from the home server the first time it syncs. The Android app keeps its own copy and doesn't share it with the browser version.
 - **Backups:** "Export backup" opens Android's share menu, so you can save the file to Files or send it anywhere.

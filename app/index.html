@@ -142,6 +142,8 @@ const isNum = v => typeof v === 'number' && isFinite(v);
 const r1 = v => Math.round(v*10)/10;
 function quant(arr, q){ const a = [...arr].sort((x,y)=>x-y); if(!a.length) return null; const p = (a.length-1)*q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi]-a[lo])*(p-lo); }
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 2400); }
+const BUILD = 0;  // set by the Android build; 0 = web version
+const REPO = 'Pronsutin/Foragelog';
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 async function download(name, text, type='application/json'){
   if(NATIVE){ // Android app: write the file, then open the share menu (save to Files, email, Nextcloud…)
@@ -566,13 +568,34 @@ function jarInnerHTML(L){
   for(const s of order){ const p = L.mix[s]; h += `<i style="bottom:${bottom / MAXP * 100}%;height:${p / MAXP * 100}%;${spBg(s)}"></i>`; bottom += p; }
   return h + `<span class="full"></span><span class="pct">${bottom ? bottom + '%' : ''}</span>`;
 }
+/* ---- update check (Android app): looks at the newest GitHub release once a day ---- */
+let update = null;   // {build, url}
+async function checkUpdate(force){
+  if(!NATIVE || !BUILD || !navigator.onLine) return;
+  if(!force && M.updAt && Date.now() - M.updAt < 20 * 3600e3){ update = M.upd && M.upd.build > BUILD ? M.upd : null; return; }
+  try{
+    const js = await getJSON(`https://api.github.com/repos/${REPO}/releases/latest`, 15000);
+    const n = parseInt(String(js.tag_name || '').replace(/\D+/g, ''), 10);
+    const asset = (js.assets || []).find(a => /\.apk$/i.test(a.name));
+    const u = isNum(n) && asset ? {build: n, url: asset.browser_download_url, page: js.html_url} : null;
+    await setMeta('upd', u); await setMeta('updAt', Date.now());
+    update = u && u.build > BUILD ? u : null;
+    if(force) toast(update ? `Build ${update.build} is available` : 'You have the newest version');
+    if(update) render();
+  }catch(e){ if(force) toast('Could not check for updates: ' + e.message); }
+}
+function updateBanner(){
+  return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 New version available (build ${update.build})</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
+}
+
 function viewLog(){
   if(!draft) draft = newDraft();
   const locs = locationsByUse();
+  const banner = updateBanner();
   const ft = draft.locationId ? features(draft.locationId, draft.date) : null;
   const sp = speciesByUse();
   const mode = logMode();
-  let h = `<div class="card">`;
+  let h = banner + `<div class="card">`;
   if(draft.id) h += `<div class="row between" style="margin-bottom:8px"><b>Editing entry</b><span><button class="btn small ghost danger" data-act="delFind" data-id="${draft.id}">Delete</button><button class="btn small ghost" data-act="cancelEdit">Cancel</button></span></div>`;
   h += `<div class="row"><button class="btn small" data-act="dday" data-n="-1">‹</button><label class="datepick"><span class="btn">${fmtDate(draft.date)}</span><input type="date" data-field="draftDate" value="${draft.date}" max="${today()}" aria-label="date"></label><button class="btn small" data-act="dday" data-n="1">›</button>${draft.date === today() ? '<span class="muted small">today</span>' : ''}</div>`;
   h += `<h3 style="margin-top:14px">Where</h3>`;
@@ -779,7 +802,8 @@ function placeCard(locId, trips){
 
 /* ---------- SETUP ---------- */
 function viewSetup(){
-  let h = `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
+  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Build ${BUILD}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>` : '');
+  h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
   h += `<div class="card"><h3>Locations</h3><div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box.</div>`;
   for(const L of live('locations').sort((a, b) => a.name.localeCompare(b.name))){
     h += `<div class="locrow"><input data-field="loc.name" data-id="${L.id}" value="${esc(L.name)}">
@@ -877,6 +901,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'syncNow': sync(true); break;
+    case 'checkUpdate': checkUpdate(true); break;
+    case 'getUpdate': if(update) location.href = update.url; break;   // Android opens it in the browser, which downloads the APK
     case 'export': download(`foragelog-${today()}.json`, JSON.stringify({app:'foragelog', version:2, exported:new Date().toISOString(), records:Object.fromEntries(COLS.map(c => [c, S[c]]))}, null, 1)); break;
     case 'exportCsv': download(`foragelog-${today()}.csv`, toCsv(), 'text/csv'); break;
     case 'importJson': pickFile('.json,application/json', importJson); break;
@@ -1072,6 +1098,7 @@ function toCsv(){
   if(!NATIVE && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
   render(); paintSync();
   await autodetectServer();
+  checkUpdate(false);
   sync(false);
   refreshWeather();
   setInterval(() => { if(document.visibilityState === 'visible') sync(false); }, 120000);
