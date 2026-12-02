@@ -24,8 +24,26 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install Capacitor
-        run: npm install
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+          npm install
+
+      - name: Signing key
+        run: |
+          # created once on the first build and saved in the repo, so every build has the same key
+          # and new versions install over old ones
+          if [ ! -f build/debug.keystore.b64 ]; then
+            keytool -genkeypair -keystore /tmp/k.keystore -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            base64 -w0 /tmp/k.keystore > build/debug.keystore.b64
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add build/debug.keystore.b64
+            git commit -m "Add signing key for test builds [skip ci]"
+            git push
+          fi
+          mkdir -p ~/.android && base64 -d build/debug.keystore.b64 > ~/.android/debug.keystore
 
       - name: Create Android project
         run: |
@@ -35,8 +53,6 @@ jobs:
 
       - name: Build APK
         run: |
-          # same signing key every time, so new builds install over old ones
-          mkdir -p ~/.android && base64 -d build/debug.keystore.b64 > ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon

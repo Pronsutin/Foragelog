@@ -15,11 +15,11 @@ grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application andro
 # every build gets a higher version so it installs over the previous one
 sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"0.1.${RUN}\"/" "$GRADLE"
 
-# app icon
-# (icons and the signing key are stored base64-encoded so they can live in the repo as text)
-for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-  base64 -d "build/icons/ic_launcher-$d.png.b64" > "$RES/mipmap-$d/ic_launcher.png"
-  base64 -d "build/icons/ic_launcher_round-$d.png.b64" > "$RES/mipmap-$d/ic_launcher_round.png"
+# app icon, drawn from the SVG files (needs rsvg-convert)
+for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+  d=${pair%%:*}; px=${pair##*:}
+  rsvg-convert -w "$px" -h "$px" app/icon.svg -o "$RES/mipmap-$d/ic_launcher.png"
+  rsvg-convert -w "$px" -h "$px" build/icon-round.svg -o "$RES/mipmap-$d/ic_launcher_round.png"
 done
 rm -f "$RES"/mipmap-anydpi-v26/ic_launcher*.xml
 
