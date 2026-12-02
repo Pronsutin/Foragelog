@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b2419">
+<title>Forage Log</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<style>
+:root{
+  --bg:#141b13; --card:#1f2a1d; --card2:#283625; --line:#3a4a36; --well:#0e130d;
+  --text:#ecefe6; --dim:#a7b29f; --acc:#e8a33d; --acc2:#7cc46b; --bad:#e0664f;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:10px 16px;padding-top:max(10px, env(safe-area-inset-top));background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;font-weight:650}
+#syncDot{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px;cursor:pointer}
+#syncDot i{width:10px;height:10px;border-radius:50%;background:#666;display:inline-block}
+#syncDot.ok i{background:var(--acc2)} #syncDot.err i{background:var(--bad)} #syncDot.busy i{background:var(--acc)}
+main{max-width:760px;margin:0 auto;padding:12px 12px 96px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#10160f;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:12px 0 14px;font-size:15px;font-weight:600}
+nav button.on{color:var(--acc)}
+.card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:12px}
+h2{font-size:17px;margin:2px 0 10px} h3{font-size:14px;margin:14px 0 8px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;font-weight:650}
+h3:first-child{margin-top:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-weight:600}
+.btn.primary{background:var(--acc);color:#1b1305;border-color:var(--acc)}
+.btn.ghost{background:none}
+.btn.danger{color:var(--bad)}
+.btn.small{padding:6px 10px;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.grow{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:9px 14px;font-weight:600}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#1b1305}
+.chip.add{border-style:dashed;background:none}
+.sw{display:inline-block;width:14px;height:14px;flex:none;border-radius:50%;margin-right:6px;vertical-align:middle;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}
+.seg{display:inline-flex;background:var(--well);border-radius:10px;padding:3px}
+.seg button{background:none;border:0;padding:6px 12px;border-radius:8px;font-size:14px;font-weight:600;color:var(--dim)}
+.seg button.on{background:var(--card2);color:var(--text)}
+/* list mode */
+.load{background:var(--card2);border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
+.load.open{border-color:var(--acc)}
+.lhead{padding:10px 12px;cursor:pointer}
+.lhead .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.hbar{position:relative;height:14px;background:var(--well);border-radius:7px;overflow:hidden;display:flex}
+.hbar i{display:block;height:100%}
+.hbar .full{position:absolute;left:83.333%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.55)}
+.lsum{font-size:13px;color:var(--dim);margin-top:6px}
+.lbody{padding:4px 12px 12px;border-top:1px solid var(--line)}
+.srow{margin-top:10px}
+.srow .top{display:flex;justify-content:space-between;align-items:center;font-weight:650}
+.srow .top .v{min-width:52px;text-align:right}
+input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var(--acc);height:34px;margin:2px 0 0}
+/* paint mode */
+.jars{display:flex;flex-wrap:wrap;gap:6px}
+.jarwrap{width:56px;text-align:center}
+.jar{position:relative;height:180px;background:var(--well);border:2px solid var(--line);border-radius:8px 8px 14px 14px;overflow:hidden;touch-action:none;cursor:ns-resize;user-select:none}
+.jar::before{content:"";position:absolute;left:0;right:0;top:0;height:16.667%;background:repeating-linear-gradient(45deg,transparent 0 6px,rgba(255,255,255,.04) 6px 12px)}
+.jar i{position:absolute;left:0;right:0;display:block}
+.jar .full{position:absolute;left:0;right:0;bottom:83.333%;border-top:2px dashed rgba(255,255,255,.5)}
+.jar .pct{position:absolute;left:0;right:0;top:4px;font-size:12px;font-weight:700;text-shadow:0 1px 2px #000}
+.jlabel{font-size:12px;margin-top:4px;line-height:1.2}
+.jlabel button{background:none;border:0;color:var(--dim);font-size:12px;padding:2px 4px}
+.brushes{position:sticky;top:50px;z-index:3;background:var(--card);padding:6px 0 10px}
+.brushes .chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.brushes .chip{flex:none}
+/* totals */
+.totals{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:14px}
+.totals b{font-weight:700}
+input,select,textarea{font:inherit;color:var(--text);background:#121811;border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}
+input[type=date]{width:auto;color-scheme:dark}
+.datepick{position:relative;display:inline-block}
+.datepick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
+.swbig{display:inline-block;width:40px;height:40px;border-radius:10px;flex:none;box-shadow:0 0 0 1px var(--line)}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.grid3 select{padding:9px 6px;font-size:14px}
+tr.tap{cursor:pointer}
+textarea{min-height:56px;resize:vertical}
+label.f{display:block;font-size:13px;color:var(--dim);margin:8px 0 4px}
+.wxline{font-size:14px;color:var(--dim);margin-top:8px}
+.muted{color:var(--dim)} .small{font-size:13px}
+.list .item{border-top:1px solid var(--line);padding:10px 0}
+.list .item:first-child{border-top:0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)} th{color:var(--dim);font-weight:600}
+td.n,th.n{text-align:right}
+.prof td{font-size:13px} .nw{white-space:nowrap}
+.bet{display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding:10px 0}
+.bet:first-child{border-top:0}
+.meter{width:46px;flex:none;height:8px;border-radius:4px;background:var(--well);margin-top:7px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--acc2)}
+.why{font-size:13px;color:var(--dim)}
+.ok{color:var(--acc2)} .no{color:var(--bad)} .near{color:var(--acc)} .warn{color:var(--bad)}
+.season{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;align-items:end;height:44px;margin:4px 0 2px}
+.season i{display:block;background:var(--acc);border-radius:2px 2px 0 0;min-height:1px}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
+.locrow{background:var(--card2);border-radius:12px;padding:10px;margin-bottom:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#f2eee2;color:#1b1305;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
+#toast.show{opacity:1}
+.empty{padding:20px;text-align:center;color:var(--dim)}
+@media (min-width:700px){ main{padding-top:20px} .jarwrap{width:84px} .brushes .chips{flex-wrap:wrap} }
+</style>
+</head>
+<body>
+<header><h1>🍄 Forage Log</h1><div id="syncDot" data-act="syncNow" title="Sync status"><i></i><span>local</span></div></header>
+<main id="view"></main>
+<nav id="tabs">
+  <button data-tab="log">Log</button>
+  <button data-tab="now">Now</button>
+  <button data-tab="history">History</button>
+  <button data-tab="setup">Setup</button>
+</nav>
+<div id="toast"></div>
+<input type="file" id="fileIn" hidden>
+<script>
+'use strict';
+/* ============ helpers ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const COLORS = ['#e8a33d','#c9733a','#8a5a3b','#b8a04a','#d4c18f','#4a4a4a','#c95c4a','#e2d6b8','#7cc46b','#6a9fd1','#a77ad1','#d17aa7'];
+const MAXP = 120;  // a container can be heaped up to 120 %
+function uid(){ const a = new Uint8Array(10); crypto.getRandomValues(a); return Date.now().toString(36) + '-' + [...a].map(b => b.toString(16).padStart(2,'0')).join(''); }
+const ymd = (y,m,d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+function today(){ const d = new Date(); return ymd(d.getFullYear(), d.getMonth()+1, d.getDate()); }
+function addDays(s, n){ const [y,m,d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m-1, d+n)); return ymd(t.getUTCFullYear(), t.getUTCMonth()+1, t.getUTCDate()); }
+function doy(s){ const [y,m,d] = s.split('-').map(Number); return Math.round((Date.UTC(y,m-1,d) - Date.UTC(y,0,1)) / 864e5) + 1; }
+function doyLabel(n){ const t = new Date(Date.UTC(2023, 0, Math.round(n))); return t.getUTCDate() + '.' + (t.getUTCMonth()+1) + '.'; }
+const p2 = n => String(n).padStart(2, '0');
+function fmtDate(s){ const [y,m,d] = s.split('-').map(Number); return `${p2(d)}.${p2(m)}.${y}`; }
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function fmtShort(s){ const [y,m,d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y,m-1,d)).getUTCDay()]} ${p2(d)}.${p2(m)}.`; }
+const isNum = v => typeof v === 'number' && isFinite(v);
+const r1 = v => Math.round(v*10)/10;
+function quant(arr, q){ const a = [...arr].sort((x,y)=>x-y); if(!a.length) return null; const p = (a.length-1)*q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi]-a[lo])*(p-lo); }
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 2400); }
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+async function download(name, text, type='application/json'){
+  if(NATIVE){ // Android app: write the file, then open the share menu (save to Files, email, Nextcloud…)
+    try{
+      const {Filesystem, Share} = window.Capacitor.Plugins;
+      const r = await Filesystem.writeFile({path: name, data: text, directory: 'CACHE', encoding: 'utf8'});
+      await Share.share({title: name, url: r.uri, dialogTitle: 'Save or send ' + name});
+    }catch(e){ if(!/cancel/i.test(e.message || '')) toast('Could not save: ' + (e.message || e)); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 500); }
+
+/* ============ storage (IndexedDB) ============ */
+const COLS = ['locations','containers','species','finds'];
+const DB = {
+  db: null,
+  open(){ return new Promise((res, rej) => {
+    const r = indexedDB.open('foragelog', 1);
+    r.onupgradeneeded = () => { const db = r.result; for(const s of [...COLS,'weather']) db.createObjectStore(s, {keyPath:'id'}); db.createObjectStore('meta', {keyPath:'k'}); };
+    r.onsuccess = () => { this.db = r.result; res(); };
+    r.onerror = () => rej(r.error);
+  });},
+  all(store){ return new Promise((res, rej) => { const r = this.db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  putMany(store, items){ return new Promise((res, rej) => { if(!items.length) return res(); const tx = this.db.transaction(store, 'readwrite'); const os = tx.objectStore(store); for(const it of items) os.put(it); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
+  delMany(store, keys){ return new Promise((res, rej) => { if(!keys.length) return res(); const tx = this.db.transaction(store, 'readwrite'); const os = tx.objectStore(store); for(const k of keys) os.delete(k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
+};
+const S = {locations:[], containers:[], species:[], finds:[]};
+let M = {};               // settings / meta (per device, not synced)
+const W = {};             // W[locId][date] = {p: mm, t: °C, fc: bool}
+const live = col => S[col].filter(x => !x.deleted);
+const byId = (col, id) => S[col].find(x => x.id === id);
+async function setMeta(k, v){ M[k] = v; await DB.putMany('meta', [{k, v}]); }
+
+async function saveRec(col, rec){
+  rec.updatedAt = Date.now();
+  rec.by = M.me || '';
+  const i = S[col].findIndex(x => x.id === rec.id);
+  if(i >= 0) S[col][i] = rec; else S[col].push(rec);
+  await DB.putMany(col, [rec]);
+  scheduleSync();
+}
+async function softDelete(col, id){ const r = byId(col, id); if(!r) return; await saveRec(col, {...r, deleted:true}); }
+
+/* merge records from another device / file: newest updatedAt wins */
+async function mergeRecords(records){
+  let changed = 0;
+  for(const col of COLS){
+    const incoming = (records && records[col]) || [];
+    const toPut = [];
+    for(const rec of incoming){
+      if(!rec || !rec.id) continue;
+      const cur = byId(col, rec.id);
+      if(!cur || (rec.updatedAt || 0) > (cur.updatedAt || 0)){
+        toPut.push(rec);
+        if(cur) S[col][S[col].indexOf(cur)] = rec; else S[col].push(rec);
+      }
+    }
+    await DB.putMany(col, toPut);
+    changed += toPut.length;
+  }
+  return changed;
+}
+
+async function seedDefaults(){
+  if(M.seeded) return;
+  // fixed ids + old timestamp: every device seeds the same records, so sync merges them instead of duplicating
+  const t = 1;
+  const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const cont = [['Small basket',5],['Large basket',10],['Large box',20],['Bag',3]];
+  const spec = ['Chanterelle','Funnel chanterelle','Porcini / bolete','Birch bolete','Hedgehog','Black trumpet','Milk cap','Russula'];
+  for(const [name, liters] of cont){ const id = 'def-c-' + slug(name); if(!byId('containers', id)) S.containers.push({id, name, liters, updatedAt:t}); }
+  spec.forEach((name, i) => { const id = 'def-s-' + slug(name); if(!byId('species', id)) S.species.push({id, name, color:COLORS[i % COLORS.length], updatedAt:t}); });
+  await DB.putMany('containers', S.containers);
+  await DB.putMany('species', S.species);
+  await setMeta('seeded', true);
+}
+
+/* ============ what a find contains ============
+   New entries:  find.loads = [{c: containerId, mix: [{s: speciesId, p: % of that container (0–120)}]}]
+   Older entries (v1 / CSV import): find.items = [{c, n}] + find.mix = [{s, p}] → converted on the fly */
+function loadsOf(f){
+  if(f.loads) return f.loads;
+  const out = [], mix = f.mix || [];
+  for(const it of f.items || []){
+    const k = Math.max(1, Math.ceil(it.n));
+    for(let i = 0; i < k; i++) out.push({c: it.c, mix: mix.map(m => ({s: m.s, p: m.p * it.n / k}))});
+  }
+  return out;
+}
+const contLiters = id => { const c = byId('containers', id); return c ? c.liters : 0; };
+function tally(f){ // {speciesId: litres}
+  const t = {};
+  for(const L of loadsOf(f)){ const v = contLiters(L.c); for(const m of L.mix || []) if(m.p > 0) t[m.s] = (t[m.s] || 0) + v * m.p / 100; }
+  return t;
+}
+const hasSpecies = (f, sid) => (tally(f)[sid] || 0) > 0;
+const isEmptyTrip = f => !Object.keys(tally(f)).length;
+function containerSummary(f){
+  const cnt = {};
+  for(const L of loadsOf(f)){ const c = byId('containers', L.c); if(c && !c.system) cnt[c.name] = (cnt[c.name] || 0) + 1; }
+  return Object.entries(cnt).map(([n, k]) => (k > 1 ? k + '× ' : '') + n).join(', ');
+}
+
+/* ============ weather (Open-Meteo, no API key) ============ */
+let wxStatus = '';
+let wxBusy = false;
+function wxStore(locId, rows){
+  W[locId] = W[locId] || {};
+  for(const r of rows) W[locId][r.d] = {p:r.p, t:r.t, fc:r.fc};
+  return DB.putMany('weather', rows.map(r => ({id: locId+'|'+r.d, loc: locId, ...r})));
+}
+async function wxClear(locId){
+  const keys = Object.keys(W[locId] || {}).map(d => locId+'|'+d);
+  delete W[locId];
+  await DB.delMany('weather', keys);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function getJSON(url, ms=30000){
+  let lastErr;
+  for(let attempt = 0; attempt < 3; attempt++){
+    if(attempt) await sleep(2000 * attempt);
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+    try{
+      const r = await fetch(url, {signal: ac.signal});
+      let js = null; try{ js = await r.json(); }catch(e){}
+      if(!r.ok){
+        const err = new Error((js && js.reason) || ('server said HTTP ' + r.status));
+        if(r.status >= 400 && r.status < 500 && r.status !== 429) throw Object.assign(err, {final: true});
+        throw err;
+      }
+      return js;
+    }catch(e){
+      if(e.final) throw e;
+      lastErr = e.name === 'AbortError' ? new Error('timed out') : e;
+    }finally{ clearTimeout(t); }
+  }
+  throw lastErr;
+}
+function parseDaily(js){
+  const d = (js && js.daily) || {}; const out = [];
+  (d.time || []).forEach((date, i) => {
+    let t = d.temperature_2m_mean ? d.temperature_2m_mean[i] : null;
+    if(t == null && d.temperature_2m_max && d.temperature_2m_min && d.temperature_2m_max[i] != null && d.temperature_2m_min[i] != null) t = (d.temperature_2m_max[i] + d.temperature_2m_min[i]) / 2;
+    const p = d.precipitation_sum ? d.precipitation_sum[i] : null;
+    out.push({d: date, p, t});
+  });
+  return out;
+}
+const DAILY = 'daily=precipitation_sum,temperature_2m_mean,temperature_2m_max,temperature_2m_min&timezone=auto';
+async function fetchArchive(L, st, a, b){
+  if(a > b) return;
+  const js = await getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${L.lat}&longitude=${L.lon}&start_date=${a}&end_date=${b}&${DAILY}`, 45000);
+  const rows = parseDaily(js).filter(r => r.p != null || r.t != null).map(r => ({...r, fc:false}));
+  await wxStore(L.id, rows);
+  let lastGood = null; for(const r of rows) if(r.p != null) lastGood = r.d;
+  if(!st.archFrom || a < st.archFrom) st.archFrom = a;
+  if(lastGood && (!st.archUntil || lastGood > st.archUntil)) st.archUntil = lastGood;
+  if(!st.archUntil) st.archUntil = addDays(a, -1);
+}
+async function refreshWeather(force=false){
+  if(wxBusy || !navigator.onLine) return;
+  const locs = live('locations').filter(L => isNum(L.lat) && isNum(L.lon));
+  if(!locs.length) return;
+  wxBusy = true; wxStatus = 'Updating weather…'; paintWx();
+  const failed = [];
+  for(const L of locs){
+    const key = 'wx_' + L.id;
+    let st = {...(M[key] || {})};
+    try{
+      const coord = L.lat.toFixed(3) + ',' + L.lon.toFixed(3);
+      if(st.coord !== coord){ await wxClear(L.id); st = {coord}; }
+      const tdy = today();
+      // 1) last ~2 weeks + 7-day forecast (what the Now tab needs most)
+      if(force || !st.fcAt || Date.now() - st.fcAt > 3*3600e3 || st.fcDay !== tdy){
+        const js = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&past_days=16&forecast_days=7&${DAILY}`);
+        const rows = parseDaily(js).filter(r => !st.archUntil || r.d > st.archUntil).map(r => ({...r, fc: r.d > tdy}));
+        await wxStore(L.id, rows);
+        st.fcAt = Date.now(); st.fcDay = tdy;
+        await setMeta(key, st);
+      }
+      // 2) history: newest year first, then one year at a time backwards; progress is saved after every piece
+      const archEnd = addDays(tdy, -6);
+      if(!st.archUntil) await fetchArchive(L, st, addDays(archEnd, -365), archEnd);
+      else if(st.archUntil < archEnd) await fetchArchive(L, st, addDays(st.archUntil, 1), archEnd);
+      await setMeta(key, st);
+      let earliest = addDays(tdy, -365*5 - 30);
+      for(const f of live('finds')) if(f.locationId === L.id && addDays(f.date, -30) < earliest) earliest = addDays(f.date, -30);
+      if(earliest < '1950-01-01') earliest = '1950-01-01';
+      for(let guard = 0; st.archFrom > earliest && guard < 80; guard++){
+        const b = addDays(st.archFrom, -1); let a = addDays(b, -365); if(a < earliest) a = earliest;
+        wxStatus = `Fetching weather history for ${L.name}: ${a.slice(0,4)}…`; paintWx();
+        await fetchArchive(L, st, a, b);
+        await setMeta(key, st);
+      }
+      delete st.err; delete st.errAt;
+      await setMeta(key, st);
+    }catch(e){
+      console.warn('weather', L.name, e);
+      failed.push(L.name);
+      st.err = e.message || String(e); st.errAt = Date.now();
+      await setMeta(key, st);
+    }
+  }
+  wxBusy = false;
+  wxStatus = failed.length ? `Weather failed for ${failed.join(', ')} – see Setup for the reason. Retrying hourly.` : 'Weather up to date.';
+  paintWx();
+  if(['now','history','setup'].includes(tab) || (tab === 'log' && !document.activeElement?.matches('input,textarea'))) render();
+}
+function paintWx(){ const el = document.getElementById('wxStatus'); if(el) el.textContent = wxStatus; }
+function wxInfo(L){
+  if(!(isNum(L.lat) && isNum(L.lon))) return '<span class="muted">Add coordinates to get weather.</span>';
+  const st = M['wx_' + L.id] || {};
+  if(st.err) return `<span class="warn">⚠ Weather failed: ${esc(st.err)}</span> <span class="muted">(${new Date(st.errAt).toLocaleString()})</span>`;
+  if(st.archFrom) return `<span class="muted">Weather ${fmtDate(st.archFrom)} → today</span>`;
+  return '<span class="muted">Weather: waiting…</span>';
+}
+
+/* rain = total precipitation over the 14 days ending on `date`; temp = mean over the 7 days ending on `date` */
+function features(locId, date){
+  const w = W[locId]; if(!w) return null;
+  let p = 0, np = 0, t = 0, nt = 0;
+  for(let i = 0; i < 14; i++){ const x = w[addDays(date, -i)]; if(x && x.p != null){ p += x.p; np++; } }
+  for(let i = 0; i < 7; i++){ const x = w[addDays(date, -i)]; if(x && x.t != null){ t += x.t; nt++; } }
+  if(np < 10 || nt < 5) return null;
+  return {rain: p * 14 / np, temp: t / nt};
+}
+function forecastRain(locId, from, days){ const w = W[locId]; if(!w) return null; let p = 0, n = 0; for(let i = 1; i <= days; i++){ const x = w[addDays(from, i)]; if(x && x.p != null){ p += x.p; n++; } } return n ? p : null; }
+
+/* ============ predictions ============ */
+function kmBetween(a, b){
+  if(!a || !b) return null; if(a.id === b.id) return 0;
+  if(!(isNum(a.lat) && isNum(a.lon) && isNum(b.lat) && isNum(b.lon))) return null;
+  const R = 6371, rad = x => x * Math.PI / 180, dLa = rad(b.lat - a.lat), dLo = rad(b.lon - a.lon);
+  const h = Math.sin(dLa/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLo/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+/* how much a find counts when judging a place: nearby finds fully, far-away trips (other climate) barely */
+function distWeight(km){ if(km == null) return .5; if(km <= 75) return 1; if(km <= 200) return .5; if(km <= 400) return .2; return .05; }
+function wquant(pairs, q){ // pairs: [value, weight]
+  const a = [...pairs].sort((x, y) => x[0] - y[0]); const tot = a.reduce((s, x) => s + x[1], 0);
+  let cum = 0; for(const [v, w] of a){ cum += w; if(cum >= q * tot - 1e-9) return v; } return a[a.length-1][0];
+}
+/* species profiles as seen from location `locId` (or from everywhere equally if no locId) */
+function profiles(locId){
+  const P = {};
+  const here = locId ? byId('locations', locId) : null;
+  const finds = live('finds');
+  for(const sp of live('species')){
+    const doys = [], rains = [], temps = []; let near = 0, far = 0;
+    for(const f of finds){
+      if(!hasSpecies(f, sp.id)) continue;
+      const w = here ? distWeight(kmBetween(here, byId('locations', f.locationId))) : 1;
+      if(w >= .5) near++; else far++;
+      doys.push([doy(f.date), w]);
+      const ft = features(f.locationId, f.date);
+      if(ft){ rains.push([ft.rain, w]); temps.push([ft.temp, w]); }
+    }
+    if(!doys.length) continue;
+    const q = a => a.length ? {p10:wquant(a,.1), p25:wquant(a,.25), p50:wquant(a,.5), p75:wquant(a,.75), p90:wquant(a,.9), n:a.reduce((s, x) => s + x[1], 0)} : null;
+    const core = doys.filter(x => x[1] >= .5).map(x => x[0]); const all = core.length ? core : doys.map(x => x[0]);
+    P[sp.id] = {n: doys.reduce((s, x) => s + x[1], 0), near, far, season: {...q(doys), min: Math.min(...all), max: Math.max(...all)}, rain: q(rains), temp: q(temps)};
+  }
+  return P;
+}
+function bandScore(v, q){
+  if(v == null || !q || q.n < 3) return {s: .5, ok: null};
+  if(v >= q.p25 && v <= q.p75) return {s: 1, ok: true};
+  if(v >= q.p10 && v <= q.p90) return {s: .75, ok: 'near'};
+  const span = Math.max(1, q.p90 - q.p10), dist = v < q.p10 ? q.p10 - v : v - q.p90;
+  return {s: Math.max(.05, .5 - .5 * dist / span), ok: false};
+}
+function seasonScore(d, s){
+  if(d >= s.p10 && d <= s.p90) return 1;
+  if(d >= s.min && d <= s.max) return .7;
+  const dist = d < s.min ? s.min - d : d - s.max;
+  return dist <= 14 ? .35 * (1 - dist / 15) : 0;
+}
+
+/* ============ sync with home server ============ */
+let syncState = {st: 'off', msg: 'local only'};
+let syncTimer = null, syncing = false;
+function paintSync(){
+  const el = $('#syncDot'); el.className = syncState.st === 'ok' ? 'ok' : syncState.st === 'err' ? 'err' : syncState.st === 'busy' ? 'busy' : '';
+  el.querySelector('span').textContent = syncState.msg;
+}
+function scheduleSync(){ clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 1500); }
+function syncBase(){ return (M.syncUrl || '').trim().replace(/\/+$/, ''); }
+async function sync(manual){
+  const base = syncBase();
+  if(!base){ syncState = {st:'off', msg:'local only'}; paintSync(); if(manual) toast('Set a sync server in Setup'); return; }
+  if(syncing) return; syncing = true;
+  syncState = {st:'busy', msg:'syncing…'}; paintSync();
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), manual ? 15000 : 6000);
+  try{
+    const body = JSON.stringify({device: M.me || '', records: Object.fromEntries(COLS.map(c => [c, S[c]]))});
+    const r = await fetch(base + '/api/sync', {method:'POST', headers:{'Content-Type':'application/json', 'X-Forage-Token': M.syncToken || ''}, body, signal: ac.signal});
+    if(r.status === 401) throw new Error('wrong token');
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const js = await r.json();
+    const n = await mergeRecords(js.records);
+    await setMeta('lastSync', Date.now());
+    syncState = {st:'ok', msg:'synced ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})};
+    if(manual) toast(n ? `Synced – ${n} update(s) received` : 'Synced ✓');
+    if(n){ if(tab !== 'log') render(); refreshWeather(); }
+  }catch(e){
+    syncState = {st:'err', msg: M.lastSync ? 'away from home' : 'not synced'};
+    if(manual) toast('Sync failed: ' + (e.name === 'AbortError' ? 'server not reachable' : e.message));
+  }finally{ clearTimeout(t); syncing = false; paintSync(); }
+}
+async function autodetectServer(){
+  if(NATIVE || M.syncUrl !== undefined || !/^https?:$/.test(location.protocol)) return;
+  try{ const r = await fetch(location.origin + '/api/ping', {cache:'no-store'}); const js = await r.json(); if(js && js.app === 'foragelog'){ await setMeta('syncUrl', location.origin); if(js.tokenRequired) toast('Enter the sync token in Setup'); } }catch(e){}
+}
+
+/* ============ UI state ============ */
+let tab = 'log';
+let draft = null;
+let brush = null;          // species currently painted with (paint mode)
+let nowDate = null;
+let histYear = 'all', histSpecies = 'all', histLoc = 'all', histLimit = 60;
+let profLoc = null;
+const logMode = () => M.logMode || 'list';
+
+function newDraft(){
+  const locs = live('locations');
+  const last = M.lastLoc && locs.find(l => l.id === M.lastLoc);
+  // start with the same containers as last time (empty)
+  const kit = (M.kit || []).filter(id => { const c = byId('containers', id); return c && !c.deleted && !c.system; });
+  return {id: null, date: today(), locationId: last ? last.id : (locs[0] ? locs[0].id : null),
+          loads: kit.map(c => ({k: uid(), c, mix: {}})), note: '', open: null};
+}
+let draftTimer = null;
+function keepDraft(){ clearTimeout(draftTimer); draftTimer = setTimeout(() => setMeta('draft', draft), 400); }
+
+function speciesByUse(){
+  const cnt = {}; for(const f of live('finds')) for(const s of Object.keys(tally(f))) cnt[s] = (cnt[s] || 0) + 1;
+  return live('species').sort((a, b) => (cnt[b.id] || 0) - (cnt[a.id] || 0) || a.name.localeCompare(b.name));
+}
+function locationsByUse(){
+  const last = {}; for(const f of live('finds')) if(!last[f.locationId] || f.date > last[f.locationId]) last[f.locationId] = f.date;
+  return live('locations').sort((a, b) => (last[b.id] || '').localeCompare(last[a.id] || '') || a.name.localeCompare(b.name));
+}
+const spName = id => (byId('species', id) || {name:'?'}).name;
+const spColor = id => (byId('species', id) || {}).color || '#888';
+const locName = id => (byId('locations', id) || {name:'?'}).name;
+/* ---- species patterns: a repeating texture drawn over the colour ---- */
+const PATTERNS = {
+  none:   {name: 'Plain'},
+  waves:  {name: 'Waves (ridges)',  w: 12, h: 8,  svg: i => `<path d="M0 5 Q3 1.5 6 5 T12 5" fill="none" stroke="${i}" stroke-width="1.6"/>`},
+  zigzag: {name: 'Zigzag',          w: 12, h: 8,  svg: i => `<path d="M0 6 L3 2 L6 6 L9 2 L12 6" fill="none" stroke="${i}" stroke-width="1.5"/>`},
+  drops:  {name: 'White drops',     w: 14, h: 14, white: true, svg: () => `<path d="M4 1.5 C4 1.5 6.6 5 6.6 6.6 A2.6 2.6 0 0 1 1.4 6.6 C1.4 5 4 1.5 4 1.5Z M11 8.5 C11 8.5 13.6 12 13.6 13.3 A2.6 2.6 0 0 1 8.4 13.3 C8.4 12 11 8.5 11 8.5Z" fill="#fff" fill-opacity=".92" stroke="rgba(0,0,0,.35)" stroke-width=".6"/>`},
+  pores:  {name: 'Pores (sponge)',  w: 8,  h: 8,  svg: i => `<circle cx="2" cy="2" r="1.2" fill="${i}"/><circle cx="6" cy="6" r="1.2" fill="${i}"/>`},
+  spines: {name: 'Spines',          w: 8,  h: 10, svg: i => `<path d="M2 0.5 V5 M6 5.5 V10" stroke="${i}" stroke-width="1.5" stroke-linecap="round"/>`},
+  flecks: {name: 'Flecks (scaber)', w: 12, h: 12, svg: i => `<path d="M2 3 l2 -1 M8 2 l1.5 1.2 M5 7 l2 .8 M10 9 l-1.6 1.2 M1.5 10 l1.8 .4" stroke="${i}" stroke-width="1.6" stroke-linecap="round"/>`},
+  fibers: {name: 'Fibers',          w: 6,  h: 12, svg: i => `<path d="M1.5 0 Q2.5 6 1.5 12 M4.5 0 Q3.5 6 4.5 12" fill="none" stroke="${i}" stroke-width="1"/>`},
+  stripes:{name: 'Stripes',         w: 8,  h: 8,  svg: i => `<path d="M-2 2 L2 -2 M0 8 L8 0 M6 10 L10 6" stroke="${i}" stroke-width="1.6"/>`},
+  cracks: {name: 'Cracks',          w: 14, h: 14, svg: i => `<path d="M0 4 L5 6 L9 3 L14 5 M5 6 L6 11 L3 14 M6 11 L11 10 L14 13" fill="none" stroke="${i}" stroke-width="1"/>`},
+  rings:  {name: 'Rings',           w: 12, h: 12, svg: i => `<circle cx="6" cy="6" r="3.6" fill="none" stroke="${i}" stroke-width="1.2"/>`},
+};
+// defaults for the built-in species (used until you choose something else)
+const DEFAULT_PATTERN = {'def-s-chanterelle':'waves','def-s-funnel-chanterelle':'zigzag','def-s-porcini-bolete':'pores','def-s-birch-bolete':'flecks','def-s-hedgehog':'spines','def-s-black-trumpet':'fibers','def-s-milk-cap':'drops','def-s-russula':'cracks'};
+const spPattern = id => { const s = byId('species', id) || {}; return s.pattern || DEFAULT_PATTERN[id] || 'none'; };
+function inkFor(hex){ // dark marks on light colours, light marks on dark ones
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if(!m) return 'rgba(0,0,0,.35)';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299*r + 0.587*g + 0.114*b) > 140 ? 'rgba(0,0,0,.38)' : 'rgba(255,255,255,.5)';
+}
+const bgCache = {};
+function spBg(id, scale=1){
+  const color = spColor(id), pat = spPattern(id), key = color + pat + scale;
+  if(bgCache[key]) return bgCache[key];
+  const P = PATTERNS[pat];
+  let css = `background-color:${color};`;
+  if(P && P.svg){
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${P.w}" height="${P.h}" viewBox="0 0 ${P.w} ${P.h}">${P.svg(inkFor(color))}</svg>`;
+    css += `background-image:url('data:image/svg+xml,${encodeURIComponent(svg)}');background-size:${P.w*scale}px ${P.h*scale}px;`;
+  }
+  return bgCache[key] = css;
+}
+const dot = id => `<span class="sw" style="${spBg(id, .75)}"></span>`;
+
+function render(){
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const v = $('#view');
+  if(tab === 'log') v.innerHTML = viewLog();
+  else if(tab === 'now') v.innerHTML = viewNow();
+  else if(tab === 'history') v.innerHTML = viewHistory();
+  else v.innerHTML = viewSetup();
+  paintWx();
+  const ab = document.querySelector('.brushes .chip.on'); if(ab) ab.scrollIntoView({block:'nearest', inline:'center'});
+}
+
+/* ---------- LOG ---------- */
+const loadFill = L => Object.values(L.mix).reduce((a, b) => a + b, 0);
+function draftTally(){
+  const t = {};
+  for(const L of draft.loads){ const v = contLiters(L.c); for(const [s, p] of Object.entries(L.mix)) if(p > 0) t[s] = (t[s] || 0) + v * p / 100; }
+  return t;
+}
+function totalsHTML(){
+  const t = draftTally(); const ids = Object.keys(t).sort((a, b) => t[b] - t[a]);
+  if(!ids.length) return draft.loads.length ? '<span class="muted">Nothing in the containers yet.</span>' : '';
+  const sum = ids.reduce((a, s) => a + t[s], 0);
+  return ids.map(s => `<span>${dot(s)}${esc(spName(s))} <b>${r1(t[s])} L</b></span>`).join('') + `<span class="muted">= ${r1(sum)} L</span>`;
+}
+function hbarHTML(L){
+  return `<div class="hbar">${Object.entries(L.mix).map(([s, p]) => `<i style="width:${p / MAXP * 100}%;${spBg(s)}"></i>`).join('')}<span class="full"></span></div>`;
+}
+function loadSumHTML(L){
+  const e = Object.entries(L.mix).filter(([, p]) => p > 0);
+  if(!e.length) return 'empty – tap to fill';
+  return e.map(([s, p]) => `${esc(spName(s))} ${p}%`).join(' · ');
+}
+function loadHeadHTML(L){
+  const c = byId('containers', L.c) || {name:'?', liters:0};
+  const f = loadFill(L);
+  return `<div class="t"><b>${esc(c.name)} <span class="muted small">${c.liters} L</span></b><span class="${f > 100 ? 'near' : ''}">${f ? f + '%' : ''}</span></div>${hbarHTML(L)}<div class="lsum">${loadSumHTML(L)}</div>`;
+}
+function jarInnerHTML(L){
+  const order = Object.keys(L.mix).filter(s => s !== brush).concat(L.mix[brush] != null ? [brush] : []);
+  let bottom = 0, h = '';
+  for(const s of order){ const p = L.mix[s]; h += `<i style="bottom:${bottom / MAXP * 100}%;height:${p / MAXP * 100}%;${spBg(s)}"></i>`; bottom += p; }
+  return h + `<span class="full"></span><span class="pct">${bottom ? bottom + '%' : ''}</span>`;
+}
+function viewLog(){
+  if(!draft) draft = newDraft();
+  const locs = locationsByUse();
+  const ft = draft.locationId ? features(draft.locationId, draft.date) : null;
+  const sp = speciesByUse();
+  const mode = logMode();
+  let h = `<div class="card">`;
+  if(draft.id) h += `<div class="row between" style="margin-bottom:8px"><b>Editing entry</b><span><button class="btn small ghost danger" data-act="delFind" data-id="${draft.id}">Delete</button><button class="btn small ghost" data-act="cancelEdit">Cancel</button></span></div>`;
+  h += `<div class="row"><button class="btn small" data-act="dday" data-n="-1">‹</button><label class="datepick"><span class="btn">${fmtDate(draft.date)}</span><input type="date" data-field="draftDate" value="${draft.date}" max="${today()}" aria-label="date"></label><button class="btn small" data-act="dday" data-n="1">›</button>${draft.date === today() ? '<span class="muted small">today</span>' : ''}</div>`;
+  h += `<h3 style="margin-top:14px">Where</h3>`;
+  h += locs.length ? `<div class="chips">${locs.map(l => `<button class="chip ${l.id === draft.locationId ? 'on' : ''}" data-act="pickLoc" data-id="${l.id}">${esc(l.name)}</button>`).join('')}</div>`
+                   : `<div class="muted">No locations yet. <button class="btn small" data-act="goto" data-tab="setup">Add one in Setup</button></div>`;
+  if(ft) h += `<div class="wxline">🌧 ${r1(ft.rain)} mm in 14 days · 🌡 ${r1(ft.temp)} °C avg 7 days</div>`;
+
+  h += `<div class="row between" style="margin-top:14px"><h3 style="margin:0">Containers</h3><div class="seg"><button class="${mode === 'list' ? 'on' : ''}" data-act="mode" data-m="list">List</button><button class="${mode === 'paint' ? 'on' : ''}" data-act="mode" data-m="paint">Paint</button></div></div>`;
+
+  if(mode === 'paint'){
+    if(!brush || !byId('species', brush)) brush = sp[0] ? sp[0].id : null;
+    if(draft.loads.length){
+      h += `<div class="brushes"><div class="small muted" style="margin-bottom:6px">Pick a mushroom, then drag up in a container to fill it. Drag down to remove.</div><div class="chips">${sp.map(s => `<button class="chip ${s.id === brush ? 'on' : ''}" data-act="brush" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}</div></div>`;
+      h += `<div class="jars">${draft.loads.map(L => { const c = byId('containers', L.c) || {name:'?', liters:0}; return `<div class="jarwrap"><div class="jar" data-k="${L.k}">${jarInnerHTML(L)}</div><div class="jlabel">${esc(c.name)}<br><span class="muted">${c.liters} L</span><br><button data-act="clearLoad" data-k="${L.k}">clear</button><button data-act="rmLoad" data-k="${L.k}">✕</button></div></div>`; }).join('')}</div>`;
+    }
+  } else {
+    for(const L of draft.loads){
+      const open = draft.open === L.k;
+      h += `<div class="load ${open ? 'open' : ''}" data-k="${L.k}"><div class="lhead" data-act="openLoad" data-k="${L.k}">${loadHeadHTML(L)}</div>`;
+      if(open){
+        h += `<div class="lbody"><div class="chips" style="margin-top:10px">${sp.map(s => `<button class="chip ${L.mix[s.id] != null ? 'on' : ''}" data-act="toggleSp" data-k="${L.k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}</div>`;
+        for(const [s, p] of Object.entries(L.mix)){
+          h += `<div class="srow"><div class="top"><span>${dot(s)}${esc(spName(s))}</span><span class="row" style="gap:6px"><button class="btn small" data-act="rest" data-k="${L.k}" data-id="${s}" title="fill the rest of the container">Rest</button><span class="v" data-lbl="${L.k}|${s}">${p}%</span></span></div>
+            <input type="range" min="0" max="${MAXP}" step="5" value="${p}" data-field="loadPct" data-k="${L.k}" data-id="${s}"></div>`;
+        }
+        h += `<div class="row between" style="margin-top:12px"><span><button class="btn small" data-act="dupLoad" data-k="${L.k}">⧉ Another like this</button></span><span><button class="btn small ghost danger" data-act="rmLoad" data-k="${L.k}">Remove</button><button class="btn small primary" data-act="openLoad" data-k="${L.k}">Done</button></span></div></div>`;
+      }
+      h += `</div>`;
+    }
+  }
+  h += `<div class="chips" style="margin-top:10px">${live('containers').filter(c => !c.system).map(c => `<button class="chip add" data-act="addLoad" data-id="${c.id}">+ ${esc(c.name)}</button>`).join('')}${draft.loads.length ? `<button class="chip add" data-act="clearAll">Clear all</button>` : ''}</div>`;
+  h += `<div class="totals" id="totals">${totalsHTML()}</div>`;
+  h += `<label class="f">Note</label><textarea data-field="draftNote" placeholder="optional">${esc(draft.note)}</textarea>`;
+  h += `<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="saveFind">Save</button><button class="btn" data-act="saveEmpty">Nothing found</button></div>`;
+  h += `</div>`;
+  const recent = live('finds').sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt).slice(0, 4);
+  if(recent.length) h += `<div class="card"><h3>Latest</h3><div class="list">${recent.map(findItem).join('')}</div></div>`;
+  return h;
+}
+function paintLoadBits(L){ // update one container's visuals without re-rendering (smooth dragging)
+  const lh = document.querySelector(`.load[data-k="${L.k}"] .lhead`); if(lh) lh.innerHTML = loadHeadHTML(L);
+  const jar = document.querySelector(`.jar[data-k="${L.k}"]`); if(jar) jar.innerHTML = jarInnerHTML(L);
+  const t = $('#totals'); if(t) t.innerHTML = totalsHTML();
+  keepDraft();
+}
+function findItem(f){
+  const t = tally(f); const ids = Object.keys(t).sort((a, b) => t[b] - t[a]);
+  const parts = ids.map(s => `${dot(s)}${esc(spName(s))} ${r1(t[s])} L`).join(' &nbsp;');
+  const cont = containerSummary(f);
+  const ft = features(f.locationId, f.date);
+  return `<div class="item"><div class="row between"><b>${fmtDate(f.date)} · ${esc(locName(f.locationId))}</b>
+    <button class="btn small ghost" data-act="editFind" data-id="${f.id}">Edit</button></div>
+    <div class="small">${parts || '<span class="muted">nothing found</span>'}</div>
+    <div class="small muted">${[cont, ft ? `🌧 ${Math.round(ft.rain)} mm/14 d · 🌡 ${r1(ft.temp)} °C` : '', f.by ? esc(f.by) : '', f.note ? esc(f.note) : ''].filter(Boolean).join(' · ')}</div></div>`;
+}
+
+/* ---------- NOW ---------- */
+function viewNow(){
+  const tdy = today();
+  if(!nowDate) nowDate = tdy;
+  const locs = live('locations');
+  const Pc = {}; const Pof = id => Pc[id] || (Pc[id] = profiles(id));
+  if(!profLoc || !byId('locations', profLoc) || byId('locations', profLoc).deleted) profLoc = (M.lastLoc && byId('locations', M.lastLoc) && !byId('locations', M.lastLoc).deleted) ? M.lastLoc : (locs[0] && locs[0].id);
+  let h = `<div class="card"><div class="row between"><h2 style="margin:0">What to look for</h2>
+    <select data-field="nowDate" style="width:auto">${[0,1,2,3,4,5,6].map(i => { const d = addDays(tdy, i); return `<option value="${d}" ${d === nowDate ? 'selected' : ''}>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : fmtShort(d)}</option>`; }).join('')}</select></div>
+    <div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
+  if(!locs.length) return h + `<div class="card empty">Add locations with coordinates in Setup and the weather is collected automatically.</div>`;
+
+  const finds = live('finds');
+  const d = doy(nowDate);
+  const bets = [];
+  for(const L of locs){
+    const ft = features(L.id, nowDate);
+    const trips = finds.filter(f => f.locationId === L.id);
+    for(const [sid, pr] of Object.entries(Pof(L.id))){
+      if(pr.n < 3) continue;
+      const ss = seasonScore(d, pr.season);
+      if(ss <= 0) continue;
+      const rb = bandScore(ft && ft.rain, pr.rain), tb = bandScore(ft && ft.temp, pr.temp);
+      const hits = trips.filter(f => hasSpecies(f, sid)).length;
+      const rate = trips.length ? (hits + .3) / (trips.length + 1) : .25;
+      const score = ss * (.5 * rb.s + .5 * tb.s) * (.35 + .65 * Math.min(1, rate * 1.6));
+      bets.push({L, sid, pr, ft, rb, tb, hits, trips: trips.length, score});
+    }
+  }
+  bets.sort((a, b) => b.score - a.score);
+  const cls = ok => ok === 'near' ? 'near' : ok ? 'ok' : 'no';
+  h += `<div class="card"><h3>Best bets ${nowDate === tdy ? 'today' : 'on ' + fmtDate(nowDate)}</h3>`;
+  const top = bets.filter(b => b.score > .12).slice(0, 10);
+  if(!top.length) h += `<div class="muted">${locs.some(L => Object.values(Pof(L.id)).some(p => p.n >= 3)) ? 'Nothing in season according to your log.' : 'Log at least 3 finds of a species to get suggestions. Importing your old logbook (Setup → Import CSV) gets you there immediately.'}</div>`;
+  for(const b of top){
+    const rg = b.pr.rain, tg = b.pr.temp, s = b.pr.season;
+    const why = [`season ${doyLabel(s.p10)}–${doyLabel(s.p90)}`];
+    if(b.ft && rg && rg.n >= 3) why.push(`<span class="${cls(b.rb.ok)}">rain ${Math.round(b.ft.rain)} mm</span> (usual ${Math.round(rg.p25)}–${Math.round(rg.p75)})`);
+    if(b.ft && tg && tg.n >= 3) why.push(`<span class="${cls(b.tb.ok)}">${r1(b.ft.temp)} °C</span> (usual ${r1(tg.p25)}–${r1(tg.p75)})`);
+    why.push(b.trips ? `found here ${b.hits}/${b.trips} trips` : 'no trips here yet');
+    h += `<div class="bet"><div class="meter"><i style="width:${Math.round(Math.min(1, b.score) * 100)}%"></i></div><div><b>${dot(b.sid)}${esc(spName(b.sid))}</b> at <b>${esc(b.L.name)}</b><div class="why">${why.join(' · ')}</div></div></div>`;
+  }
+  h += `<div class="small muted" style="margin-top:8px">Based only on your own log: time of year, rain over the previous 14 days and mean temperature over the previous 7 days, compared with the conditions when you found each species. Finds near the location count fully, finds far away (another climate) count very little. <span class="ok">Green</span> = typical, <span class="near">amber</span> = unusual but seen before, <span class="no">red</span> = outside what you've seen.</div></div>`;
+
+  h += `<div class="card"><h3>Conditions</h3><table><tr><th>Location</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th><th class="n">Rain next 7 d</th></tr>`;
+  for(const L of locs){
+    const ft = features(L.id, nowDate), fr = forecastRain(L.id, tdy, 7);
+    const st = M['wx_' + L.id] || {};
+    const noCoord = !(isNum(L.lat) && isNum(L.lon));
+    const cell = v => v != null ? v : (st.err ? '<span class="warn">⚠</span>' : '…');
+    h += `<tr><td>${esc(L.name)}</td>${noCoord ? '<td colspan="3" class="n muted">no coordinates</td>' : `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(fr != null ? Math.round(fr) + ' mm' : null)}</td>`}</tr>`;
+  }
+  h += `</table></div>`;
+
+  const P = Pof(profLoc);
+  const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => P[a].season.p50 - P[b].season.p50);
+  h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>around ${esc(L.name)}</option>`).join('')}</select></div>`;
+  if(!ids.length) h += `<div class="muted">No finds within ~200 km of ${esc(locName(profLoc))} yet.</div></div>`;
+  if(ids.length){
+    h += `<table class="prof"><tr><th>Species</th><th>Season</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th></tr>`;
+    for(const id of ids){
+      const p = P[id];
+      h += `<tr><td>${dot(id)}${esc(spName(id))}<div class="muted small">${p.near} finds${p.far ? ` <span title="far away, count little">(+${p.far} far)</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">peak ~${doyLabel(p.season.p50)}</span></td>
+        <td class="n">${p.rain && p.rain.n >= 3 ? Math.round(p.rain.p25) + '–' + Math.round(p.rain.p75) + ' mm' : '<span class="muted">–</span>'}</td><td class="n">${p.temp && p.temp.n >= 3 ? r1(p.temp.p25) + '–' + r1(p.temp.p75) + ' °C' : '<span class="muted">–</span>'}</td></tr>`;
+    }
+    h += `</table><div class="small muted" style="margin-top:6px">Ranges are the middle half of your finds (25th–75th percentile).</div></div>`;
+  }
+  return h;
+}
+
+/* ---------- HISTORY ---------- */
+function viewHistory(){
+  const all = live('finds');
+  if(!all.length) return `<div class="card empty">No entries yet.</div>`;
+  const years = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
+  if(histLoc !== 'all' && !byId('locations', histLoc)) histLoc = 'all';
+  const inYear = all.filter(f => histYear === 'all' || f.date.startsWith(histYear));
+  let fs = inYear.filter(f => histLoc === 'all' || f.locationId === histLoc);
+  if(histSpecies !== 'all') fs = fs.filter(f => hasSpecies(f, histSpecies));
+  fs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
+  const usedLocs = live('locations').filter(L => all.some(f => f.locationId === L.id)).sort((a, b) => a.name.localeCompare(b.name));
+  let h = `<div class="card"><div class="grid3"><select data-field="histLoc"><option value="all">All places</option>${usedLocs.map(L => `<option value="${L.id}" ${L.id === histLoc ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><select data-field="histYear"><option value="all">All years</option>${years.map(y => `<option ${y === histYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
+    <select data-field="histSpecies"><option value="all">All species</option>${live('species').map(s => `<option value="${s.id}" ${s.id === histSpecies ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div></div>`;
+  h += histLoc === 'all' ? placesCard(inYear) : placeCard(histLoc, inYear.filter(f => f.locationId === histLoc));
+
+  const tot = {};
+  for(const f of fs){ const t = tally(f); for(const [s, l] of Object.entries(t)){ tot[s] = tot[s] || {l:0, n:0, w:{}}; tot[s].l += l; tot[s].n++; const wk = Math.floor((doy(f.date) - 1) / 7); tot[s].w[wk] = (tot[s].w[wk] || 0) + l; } }
+  const empty = fs.filter(isEmptyTrip).length;
+  h += `<div class="card"><h3>Totals</h3><div class="small muted" style="margin-bottom:6px">${fs.length} trips${histSpecies === 'all' ? `, ${empty} came home empty` : ''}</div>`;
+  const ids = Object.keys(tot).sort((a, b) => tot[b].l - tot[a].l);
+  if(ids.length){
+    let wmin = 52, wmax = 0; for(const id of ids) for(const w of Object.keys(tot[id].w)){ wmin = Math.min(wmin, +w); wmax = Math.max(wmax, +w); }
+    wmin = Math.max(0, wmin - 1); wmax = Math.min(52, wmax + 1);
+    for(const id of ids){
+      const t = tot[id]; const mx = Math.max(...Object.values(t.w));
+      let bars = ''; for(let w = wmin; w <= wmax; w++) bars += `<i style="height:${Math.round(100 * (t.w[w] || 0) / mx)}%;${spBg(id)}"></i>`;
+      h += `<div style="margin:10px 0 4px"><div class="row between"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${t.n} trips</span></div><div class="season">${bars}</div><div class="axis"><span>${doyLabel(wmin * 7 + 1)}</span><span>${doyLabel(wmax * 7 + 7)}</span></div></div>`;
+    }
+  }
+  h += `</div>`;
+  h += `<div class="card"><h3>Entries</h3><div class="list">${fs.slice(0, histLimit).map(findItem).join('')}</div>${fs.length > histLimit ? `<button class="btn" style="width:100%;margin-top:8px" data-act="more">Show more (${fs.length - histLimit})</button>` : ''}</div>`;
+  return h;
+}
+
+function topSpecies(trips, k){
+  const c = {}; for(const f of trips) for(const [s, l] of Object.entries(tally(f))) c[s] = (c[s] || 0) + l;
+  return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, k);
+}
+/* overview: one row per place, tap to drill in */
+function placesCard(trips){
+  const by = {}; for(const f of trips) (by[f.locationId] = by[f.locationId] || []).push(f);
+  const ids = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+  if(ids.length < 2) return '';
+  let h = `<div class="card"><h3>Places</h3><table><tr><th>Place</th><th class="n">Trips</th><th class="n">Found</th><th>Mostly</th></tr>`;
+  for(const id of ids){
+    const t = by[id], ok = t.filter(f => !isEmptyTrip(f)).length;
+    h += `<tr class="tap" data-act="histLoc" data-id="${id}"><td>${esc(locName(id))}</td><td class="n">${t.length}</td><td class="n">${Math.round(100 * ok / t.length)}%</td><td>${topSpecies(t, 3).map(s => dot(s)).join('')}</td></tr>`;
+  }
+  return h + `</table><div class="small muted" style="margin-top:6px">Found = trips that didn't come home empty. Tap a place for details.</div></div>`;
+}
+/* one place: hit rate per species, and the weather on good vs empty trips */
+function placeCard(locId, trips){
+  const L = byId('locations', locId);
+  let h = `<div class="card"><div class="row between"><h3 style="margin:0">${esc(L.name)}</h3><button class="btn small ghost" data-act="histLoc" data-id="all">All places</button></div>`;
+  if(!trips.length) return h + `<div class="muted" style="margin-top:8px">No trips here in this period.</div></div>`;
+  const ok = trips.filter(f => !isEmptyTrip(f));
+  h += `<div class="small muted" style="margin:6px 0 8px">${trips.length} trips · ${ok.length} with finds · ${r1(ok.reduce((s, f) => s + Object.values(tally(f)).reduce((a, b) => a + b, 0), 0) / Math.max(1, ok.length))} L per good trip</div>`;
+  const sp = topSpecies(trips, 99);
+  if(sp.length){
+    h += `<table><tr><th>Species</th><th class="n">Found on</th><th>Usually</th></tr>`;
+    for(const s of sp){
+      const hit = trips.filter(f => hasSpecies(f, s));
+      const ds = hit.map(f => doy(f.date));
+      h += `<tr><td>${dot(s)}${esc(spName(s))}</td><td class="n">${hit.length}/${trips.length}</td><td class="nw">${hit.length >= 2 ? doyLabel(quant(ds, .25)) + '–' + doyLabel(quant(ds, .75)) : doyLabel(ds[0])}</td></tr>`;
+    }
+    h += `</table>`;
+  }
+  const cond = list => { const fts = list.map(f => features(f.locationId, f.date)).filter(Boolean); return fts.length >= 2 ? {n: fts.length, rain: quant(fts.map(x => x.rain), .5), temp: quant(fts.map(x => x.temp), .5)} : null; };
+  const good = cond(ok), bad = cond(trips.filter(isEmptyTrip));
+  if(good || bad){
+    h += `<div class="small" style="margin-top:10px"><b>Weather before trips</b> <span class="muted">(median, 14 d rain · 7 d temp)</span>`;
+    if(good) h += `<div><span class="ok">With finds:</span> ${Math.round(good.rain)} mm · ${r1(good.temp)} °C <span class="muted">(${good.n} trips)</span></div>`;
+    if(bad) h += `<div><span class="no">Empty:</span> ${Math.round(bad.rain)} mm · ${r1(bad.temp)} °C <span class="muted">(${bad.n} trips)</span></div>`;
+    h += `</div>`;
+  }
+  return h + `</div>`;
+}
+
+/* ---------- SETUP ---------- */
+function viewSetup(){
+  let h = `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
+  h += `<div class="card"><h3>Locations</h3><div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box.</div>`;
+  for(const L of live('locations').sort((a, b) => a.name.localeCompare(b.name))){
+    h += `<div class="locrow"><input data-field="loc.name" data-id="${L.id}" value="${esc(L.name)}">
+      <div class="grid2" style="margin-top:6px"><input inputmode="decimal" data-field="loc.lat" data-id="${L.id}" value="${isNum(L.lat) ? L.lat : ''}" placeholder="latitude"><input inputmode="decimal" data-field="loc.lon" data-id="${L.id}" value="${isNum(L.lon) ? L.lon : ''}" placeholder="longitude"></div>
+      <div class="small" style="margin-top:6px">${wxInfo(L)}</div>
+      <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button></div></div>`;
+  }
+  h += `<button class="btn" data-act="addLoc">+ Add location</button></div>`;
+
+  h += `<div class="card"><h3>Containers</h3>`;
+  for(const c of live('containers').filter(c => !c.system)) h += `<div class="row" style="margin-bottom:6px"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(c.name)}"><input style="width:80px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>`;
+  h += `<button class="btn" data-act="addCont">+ Add container</button></div>`;
+
+  h += `<div class="card"><h3>Species</h3>`;
+  for(const s of live('species').sort((a, b) => a.name.localeCompare(b.name))) h += `<div class="locrow"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button></div>
+    <div class="row" style="margin-top:6px;flex-wrap:nowrap"><span class="swbig" style="${spBg(s.id)}"></span><input type="color" style="width:44px;padding:2px;height:40px;flex:none" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><select style="flex:1" data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === spPattern(s.id) ? 'selected' : ''}>${P.name}</option>`).join('')}</select></div></div>`;
+  h += `<button class="btn" data-act="addSp">+ Add species</button></div>`;
+
+  h += `<div class="card"><h3>Home sync</h3><div class="small muted">Runs against the small sync server on your home computer. Syncs automatically whenever this device can reach it; works fine offline otherwise.</div>
+    <label class="f">Server address</label><input data-field="syncUrl" value="${esc(M.syncUrl || '')}" placeholder="http://192.168.1.20:8765">
+    <label class="f">Token (if the server uses one)</label><input data-field="syncToken" value="${esc(M.syncToken || '')}" placeholder="optional">
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="syncNow">Sync now</button><span class="small muted">${M.lastSync ? 'Last sync ' + new Date(M.lastSync).toLocaleString() : 'Never synced'}</span></div></div>`;
+
+  h += `<div class="card"><h3>Data</h3><div class="row">
+    <button class="btn" data-act="export">Export backup</button>
+    <button class="btn" data-act="importJson">Import backup</button>
+    <button class="btn" data-act="importCsv">Import old logbook (CSV)</button>
+    <button class="btn" data-act="exportCsv">Export CSV</button>
+    <button class="btn" data-act="wxForce">Refresh weather</button></div>
+    <div class="small muted" id="wxStatus" style="margin-top:8px"></div>
+    <details style="margin-top:10px"><summary class="small">CSV format for the old logbook</summary><pre class="small" style="white-space:pre-wrap">date,location,species,liters,note
+2021-08-14,Kettumetsä,Chanterelle,3,
+2021-08-14,Kettumetsä,Porcini / bolete,1.5,
+2021-08-20,Suo,,0,nothing found</pre><div class="small muted">Dates may also be 14.8.2021. Semicolons and decimal commas are fine. Rows with the same date and location become one trip. New locations and species are created automatically – add coordinates afterwards and weather for those old dates is filled in. "Export CSV" writes the same format, so it round-trips.</div></details></div>`;
+  h += `<div class="small muted" style="text-align:center;margin:16px 0">Forage Log · data stays on your devices · weather by Open-Meteo.com</div>`;
+  return h;
+}
+
+/* ============ events ============ */
+const loadByK = k => draft && draft.loads.find(L => L.k === k);
+document.addEventListener('click', async e => {
+  if(e.target.matches('.datepick input') && e.target.showPicker){ try{ e.target.showPicker(); }catch(_){} return; }
+  const navb = e.target.closest('nav button');
+  if(navb){ tab = navb.dataset.tab; render(); window.scrollTo(0, 0); return; }
+  const b = e.target.closest('[data-act]'); if(!b) return;
+  const act = b.dataset.act, id = b.dataset.id, k = b.dataset.k, n = parseFloat(b.dataset.n);
+  const L = k ? loadByK(k) : null;
+  switch(act){
+    case 'goto': tab = b.dataset.tab; render(); break;
+    case 'dday': { const d = addDays(draft.date, n); if(d <= today()){ draft.date = d; keepDraft(); render(); } break; }
+    case 'pickLoc': draft.locationId = id; keepDraft(); render(); break;
+    case 'mode': await setMeta('logMode', b.dataset.m); render(); break;
+    case 'addLoad': { const nl = {k: uid(), c: id, mix: {}}; draft.loads.push(nl); draft.open = nl.k; keepDraft(); render(); break; }
+    case 'dupLoad': if(L){ const nl = {k: uid(), c: L.c, mix: {...L.mix}}; draft.loads.splice(draft.loads.indexOf(L) + 1, 0, nl); draft.open = null; keepDraft(); render(); toast('Added another ' + (byId('containers', L.c) || {}).name); } break;
+    case 'rmLoad': if(L){ draft.loads.splice(draft.loads.indexOf(L), 1); keepDraft(); render(); } break;
+    case 'clearLoad': if(L){ L.mix = {}; paintLoadBits(L); } break;
+    case 'clearAll': draft.loads = []; keepDraft(); render(); break;
+    case 'openLoad': draft.open = draft.open === k ? null : k; render(); break;
+    case 'toggleSp': if(L){
+      if(L.mix[id] != null) delete L.mix[id];
+      else { const rest = 100 - loadFill(L); L.mix[id] = rest >= 5 ? rest : 10; }
+      keepDraft(); render(); break;
+    }
+    case 'rest': if(L){ const others = loadFill(L) - L.mix[id]; L.mix[id] = Math.max(5, 100 - others); keepDraft(); render(); } break;
+    case 'brush': brush = id; render(); break;
+    case 'saveFind': await saveFind(false); break;
+    case 'saveEmpty': await saveFind(true); break;
+    case 'cancelEdit': draft = newDraft(); keepDraft(); render(); break;
+    case 'editFind': {
+      const f = byId('finds', id); if(!f) return;
+      draft = {id: f.id, date: f.date, locationId: f.locationId, note: f.note || '', open: null,
+               loads: loadsOf(f).map(x => ({k: uid(), c: x.c, mix: Object.fromEntries((x.mix || []).map(m => [m.s, Math.round(m.p)]))}))};
+      tab = 'log'; render(); window.scrollTo(0, 0);
+      break;
+    }
+    case 'delFind': if(confirm('Delete this entry?')){ await softDelete('finds', id); draft = newDraft(); keepDraft(); render(); toast('Deleted'); } break;
+    case 'more': histLimit += 100; render(); break;
+    case 'histLoc': histLoc = id; histLimit = 60; render(); window.scrollTo(0, 0); break;
+    case 'addLoc': await saveRec('locations', {id: uid(), name: 'New location ' + (live('locations').length + 1), lat: null, lon: null}); render(); break;
+    case 'addCont': await saveRec('containers', {id: uid(), name: 'New container', liters: 5}); render(); break;
+    case 'addSp': await saveRec('species', {id: uid(), name: 'New species', color: COLORS[live('species').length % COLORS.length]}); render(); break;
+    case 'del': {
+      const col = b.dataset.col; const r = byId(col, id);
+      if(confirm(`Delete “${r.name}”? Logged entries keep their data.`)){ await softDelete(col, id); render(); }
+      break;
+    }
+    case 'gps': {
+      if(!window.isSecureContext || !navigator.geolocation){ toast('Location needs the Android app – type or paste coordinates instead'); break; }
+      toast('Getting position…');
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const Lc = byId('locations', id);
+        await saveRec('locations', {...Lc, lat: +pos.coords.latitude.toFixed(4), lon: +pos.coords.longitude.toFixed(4)});
+        render(); toast('Position saved'); refreshWeather();
+      }, err => toast('Could not get position: ' + err.message), {enableHighAccuracy: false, timeout: 20000, maximumAge: 600000});
+      break;
+    }
+    case 'syncNow': sync(true); break;
+    case 'export': download(`foragelog-${today()}.json`, JSON.stringify({app:'foragelog', version:2, exported:new Date().toISOString(), records:Object.fromEntries(COLS.map(c => [c, S[c]]))}, null, 1)); break;
+    case 'exportCsv': download(`foragelog-${today()}.csv`, toCsv(), 'text/csv'); break;
+    case 'importJson': pickFile('.json,application/json', importJson); break;
+    case 'importCsv': pickFile('.csv,text/csv,text/plain', importCsv); break;
+    case 'wxForce': refreshWeather(true); break;
+  }
+});
+
+/* slider: live update while dragging */
+document.addEventListener('input', e => {
+  const el = e.target, f = el.dataset.field;
+  if(f === 'draftNote'){ draft.note = el.value; keepDraft(); }
+  else if(f === 'loadPct'){
+    const L = loadByK(el.dataset.k), s = el.dataset.id; if(!L) return;
+    const others = loadFill(L) - (L.mix[s] || 0);
+    let v = Math.min(+el.value, MAXP - others);
+    if(v != +el.value) el.value = v;
+    L.mix[s] = v;
+    const lbl = document.querySelector(`[data-lbl="${L.k}|${s}"]`); if(lbl) lbl.textContent = v + '%';
+    paintLoadBits(L);
+  }
+});
+
+/* paint mode: drag inside a container */
+let painting = null;
+function paintAt(jar, y){
+  const L = loadByK(jar.dataset.k); if(!L) return;
+  if(!brush){ toast('Pick a mushroom first'); return; }
+  const r = jar.getBoundingClientRect();
+  let level = Math.round(((r.bottom - y) / r.height * MAXP) / 5) * 5;
+  level = Math.max(0, Math.min(MAXP, level));
+  const others = loadFill(L) - (L.mix[brush] || 0);
+  const amt = Math.max(0, Math.min(MAXP - others, level - others));
+  if(amt > 0) L.mix[brush] = amt; else delete L.mix[brush];
+  paintLoadBits(L);
+}
+document.addEventListener('pointerdown', e => {
+  const jar = e.target.closest('.jar'); if(!jar) return;
+  e.preventDefault(); painting = jar.dataset.k;
+  try{ jar.setPointerCapture(e.pointerId); }catch(_){}
+  paintAt(jar, e.clientY);
+});
+document.addEventListener('pointermove', e => { if(!painting) return; const jar = document.querySelector(`.jar[data-k="${painting}"]`); if(jar) paintAt(jar, e.clientY); });
+const stopPaint = () => { painting = null; };
+document.addEventListener('pointerup', stopPaint);
+document.addEventListener('pointercancel', stopPaint);
+
+document.addEventListener('change', async e => {
+  const el = e.target, f = el.dataset.field; if(!f) return;
+  const v = el.value, id = el.dataset.id;
+  if(f === 'draftDate'){ if(v) draft.date = v > today() ? today() : v; keepDraft(); render(); }
+  else if(f === 'nowDate'){ nowDate = v; render(); }
+  else if(f === 'profLoc'){ profLoc = v; render(); }
+  else if(f === 'histLoc'){ histLoc = v; histLimit = 60; render(); }
+  else if(f === 'histYear'){ histYear = v; histLimit = 60; render(); }
+  else if(f === 'histSpecies'){ histSpecies = v; histLimit = 60; render(); }
+  else if(f === 'me') await setMeta('me', v.trim());
+  else if(f === 'syncUrl'){ let u = v.trim(); if(u && !/^https?:\/\//.test(u)) u = 'http://' + u; await setMeta('syncUrl', u); render(); sync(true); }
+  else if(f === 'syncToken'){ await setMeta('syncToken', v.trim()); sync(true); }
+  else if(f.startsWith('loc.')){
+    const L = {...byId('locations', id)}; const key = f.slice(4);
+    if(key === 'name') L.name = v.trim() || L.name;
+    else {
+      const parts = v.split(/[,;\s]+/).filter(Boolean).map(x => parseFloat(x.replace(',', '.')));
+      if(key === 'lat' && parts.length >= 2 && isNum(parts[0]) && isNum(parts[1])){ L.lat = parts[0]; L.lon = parts[1]; }
+      else { const x = parseFloat(v.replace(',', '.')); L[key] = isNum(x) ? x : null; }
+      if(isNum(L.lat) && Math.abs(L.lat) > 90){ toast('Latitude must be between -90 and 90'); L.lat = null; }
+      if(isNum(L.lon) && Math.abs(L.lon) > 180){ toast('Longitude must be between -180 and 180'); L.lon = null; }
+    }
+    await saveRec('locations', L); render(); if(key !== 'name') refreshWeather();
+  }
+  else if(f.startsWith('cont.')){
+    const c = {...byId('containers', id)};
+    if(f === 'cont.name') c.name = v.trim() || c.name; else { const x = parseFloat(v.replace(',', '.')); if(isNum(x) && x > 0) c.liters = x; }
+    await saveRec('containers', c); render();
+  }
+  else if(f.startsWith('sp.')){
+    const s = {...byId('species', id)};
+    if(f === 'sp.name') s.name = v.trim() || s.name; else if(f === 'sp.pattern') s.pattern = v; else s.color = v;
+    await saveRec('species', s); render();
+  }
+});
+
+async function saveFind(empty){
+  if(!draft.locationId){ toast('Pick a location first'); return; }
+  const loads = draft.loads.map(L => ({c: L.c, mix: Object.entries(L.mix).filter(([, p]) => p > 0).map(([s, p]) => ({s, p}))}));
+  const filled = loads.filter(L => L.mix.length);
+  if(!empty && !filled.length){ toast(draft.loads.length ? 'Fill a container – or tap “Nothing found”' : 'Add a container – or tap “Nothing found”'); return; }
+  const prev = draft.id ? byId('finds', draft.id) : null;
+  const rec = {...(prev || {}), id: draft.id || uid(), date: draft.date, locationId: draft.locationId, loads: empty ? [] : filled, note: draft.note.trim(), createdBy: prev ? prev.createdBy : (M.me || '')};
+  delete rec.items; delete rec.mix;   // converted from the old format if this was an old entry
+  await saveRec('finds', rec);
+  await setMeta('lastLoc', draft.locationId);
+  if(!draft.id) await setMeta('kit', draft.loads.map(L => L.c));
+  const wasEdit = !!draft.id;
+  draft = newDraft(); keepDraft(); render(); window.scrollTo(0, 0);
+  toast(wasEdit ? 'Updated ✓' : empty ? 'Logged – empty trips teach the predictions too' : 'Saved ✓');
+  refreshWeather();
+}
+
+/* ============ import / export ============ */
+function pickFile(accept, fn){
+  const inp = $('#fileIn'); inp.accept = accept; inp.value = '';
+  inp.onchange = async () => { const f = inp.files[0]; if(!f) return; try{ await fn(await f.text()); }catch(err){ toast('Import failed: ' + err.message); } };
+  inp.click();
+}
+async function importJson(text){
+  const js = JSON.parse(text);
+  if(!js.records) throw new Error('not a Forage Log backup');
+  const n = await mergeRecords(js.records);
+  render(); scheduleSync(); refreshWeather(); toast(`Imported ${n} record(s)`);
+}
+function parseCsv(text){
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : (first.includes('\t') ? '\t' : ',');
+  const rows = []; let row = [], cell = '', q = false;
+  for(let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if(q){ if(ch === '"'){ if(text[i+1] === '"'){ cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if(ch === '"') q = true;
+    else if(ch === delim){ row.push(cell); cell = ''; }
+    else if(ch === '\n' || ch === '\r'){ if(ch === '\r' && text[i+1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if(cell || row.length){ row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+function parseDate(s){
+  s = s.trim(); let m;
+  if((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return ymd(+m[1], +m[2], +m[3]);
+  if((m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/))) return ymd(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  return null;
+}
+async function importCsv(text){
+  const rows = parseCsv(text);
+  const head = rows.shift().map(h => h.trim().toLowerCase());
+  const col = names => head.findIndex(h => names.includes(h));
+  const iD = col(['date','pvm','päivämäärä']), iL = col(['location','place','paikka']), iS = col(['species','laji','mushroom','sieni']), iV = col(['liters','litres','l','litrat','amount','määrä']), iN = col(['note','notes','muistiinpano','huom']);
+  if(iD < 0 || iL < 0) throw new Error('need at least "date" and "location" columns');
+  // imported litres go into a hidden 1-litre "container" so they fit the same model
+  let lit = live('containers').find(c => c.system);
+  if(!lit){ lit = {id: 'def-c-imported-litres', name: 'Litres (imported)', liters: 1, system: true}; await saveRec('containers', lit); }
+  const trips = {}; let bad = 0;
+  for(const r of rows){
+    const date = parseDate(r[iD] || ''), ln = (r[iL] || '').trim();
+    if(!date || !ln){ bad++; continue; }
+    const key = date + '|' + ln.toLowerCase();
+    const t = trips[key] = trips[key] || {date, ln, sp: {}, note: []};
+    const sn = iS >= 0 ? (r[iS] || '').trim() : '';
+    const l = iV >= 0 ? parseFloat((r[iV] || '').replace(',', '.')) : NaN;
+    if(sn && !(isNum(l) && l <= 0)) t.sp[sn] = (t.sp[sn] || 0) + (isNum(l) ? l : 1);
+    if(iN >= 0 && (r[iN] || '').trim() && !t.note.includes(r[iN].trim())) t.note.push(r[iN].trim());
+  }
+  const findLoc = async name => { let L = live('locations').find(x => x.name.toLowerCase() === name.toLowerCase()); if(!L){ L = {id: uid(), name, lat: null, lon: null}; await saveRec('locations', L); } return L.id; };
+  const findSp = async name => { let s = live('species').find(x => x.name.toLowerCase() === name.toLowerCase()); if(!s){ s = {id: uid(), name, color: COLORS[live('species').length % COLORS.length]}; await saveRec('species', s); } return s.id; };
+  const recs = [];
+  for(const t of Object.values(trips)){
+    const locationId = await findLoc(t.ln);
+    const mix = [];
+    for(const [sn, l] of Object.entries(t.sp)) mix.push({s: await findSp(sn), p: Math.round(l * 1000) / 10});   // 1 L container → p = litres × 100
+    recs.push({id: uid(), date: t.date, locationId, loads: mix.length ? [{c: lit.id, mix}] : [], note: t.note.join('; '), createdBy: M.me || '', imported: true, updatedAt: Date.now(), by: M.me || ''});
+  }
+  S.finds.push(...recs); await DB.putMany('finds', recs);
+  render(); scheduleSync(); refreshWeather();
+  toast(`Imported ${recs.length} trips${bad ? `, skipped ${bad} rows` : ''}`);
+}
+function toCsv(){
+  const q = s => /[",\n;]/.test(String(s)) ? '"' + String(s).replace(/"/g, '""') + '"' : String(s);
+  const out = [['date','location','species','liters','containers','rain_14d_mm','temp_7d_c','note','by'].join(',')];
+  for(const f of live('finds').sort((a, b) => a.date.localeCompare(b.date))){
+    const ft = features(f.locationId, f.date);
+    const base = [f.date, locName(f.locationId)];
+    const tail = [containerSummary(f), ft ? r1(ft.rain) : '', ft ? r1(ft.temp) : '', f.note || '', f.createdBy || f.by || ''];
+    const t = tally(f);
+    if(!Object.keys(t).length) out.push([...base, '', 0, ...tail].map(q).join(','));
+    for(const [s, l] of Object.entries(t)) out.push([...base, spName(s), r1(l), ...tail].map(q).join(','));
+  }
+  return out.join('\n');
+}
+
+/* ============ start ============ */
+(async function init(){
+  try{ await DB.open(); }
+  catch(e){ $('#view').innerHTML = `<div class="card">Storage is not available in this browser (${esc(e.message)}). Private/incognito mode blocks it.</div>`; return; }
+  for(const c of COLS) S[c] = await DB.all(c);
+  for(const m of await DB.all('meta')) M[m.k] = m.v;
+  for(const w of await DB.all('weather')){ (W[w.loc] = W[w.loc] || {})[w.d] = {p: w.p, t: w.t, fc: w.fc}; }
+  await seedDefaults();
+  // resume an unfinished entry from today
+  if(M.draft && M.draft.loads && (M.draft.id || M.draft.date === today())) draft = M.draft;
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if(!NATIVE && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  render(); paintSync();
+  await autodetectServer();
+  sync(false);
+  refreshWeather();
+  setInterval(() => { if(document.visibilityState === 'visible') sync(false); }, 120000);
+  setInterval(() => refreshWeather(), 3600000);
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ sync(false); refreshWeather(); } });
+  window.addEventListener('online', () => { sync(false); refreshWeather(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.foragelog.app",
+  "appName": "Forage Log",
+  "webDir": "app",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}

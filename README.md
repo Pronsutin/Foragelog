@@ -1,0 +1,84 @@
+# Forage Log
+
+A fast mushroom find logger. You set up your spots once, and the app fills in the weather by itself: total precipitation and mean temperature for every day at every spot, from Open-Meteo, going 5 years back. It then tells you what to look for, where, based on your own history.
+
+- **Log**: pick a spot and add the containers you carried. A new entry starts with the same containers as your last trip. Fill each container separately (0–120 %, so heaped containers count) in one of two ways:
+  - *List*: a slider per species. "Rest" fills the remaining space, and "Another like this" copies a container.
+  - *Paint*: pick a mushroom, then drag up inside a container to fill it.
+
+  Use "Nothing found" for empty trips, because those count as data too.
+- **Now**: best bets for today or the next 6 days, current conditions per spot, and the season, rain and temperature window for each species. Finds near a spot count fully; finds far away (another climate) count very little.
+- **History**: filter by place, year and species. The Places overview shows each spot's hit rate and the weather before good and empty trips. Below that are the season charts and all entries (tap Edit to change one).
+- **Setup**: spots (coordinates or 📍), containers, species (colour + pattern), home sync, backup, CSV import/export.
+
+Data is kept in the browser on each device (IndexedDB). There are no accounts, no cloud and no tracking.
+
+## Run it on your Bazzite computer
+
+```bash
+cd ~/foragelog            # the folder with forage_sync.py and app/
+python3 forage_sync.py --token pick-a-secret
+```
+
+On that computer, open **http://localhost:8765**.
+
+To let phones on your Wi-Fi reach it, open the port once:
+
+```bash
+sudo firewall-cmd --permanent --add-port=8765/tcp && sudo firewall-cmd --reload
+```
+
+On each phone, open `http://<computer-ip>:8765` (run `ip -4 addr` to find the IP, e.g. 192.168.1.20). Then go to Setup, enter the token, and type a name for each person.
+
+Shared data is kept in `~/.local/share/foragelog/data.json`, with a daily backup copy in `backups/` (the last 60 days are kept).
+
+### Start automatically at login
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/foragelog.service <<EOF
+[Unit]
+Description=Forage Log sync
+
+[Service]
+ExecStart=/usr/bin/python3 %h/foragelog/forage_sync.py --token pick-a-secret
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now foragelog.service
+loginctl enable-linger $USER   # keep it running even when you're logged out
+```
+
+## How sync works
+
+Each device saves everything locally. Whenever a device can reach the home server (at startup, after each save, and every 2 minutes) it sends its records and gets everyone's back. If the same entry was edited on two devices, the newest edit wins. Deleted items are kept as tombstones so a deletion syncs too. If a device can't reach the server, nothing happens; it just tries again later.
+
+## Known limits of this web version
+
+Browsers only allow GPS and offline install on https pages or on `localhost`. When the phone opens the app at `http://192.168.x.x`:
+- the 📍 button doesn't work, so type or paste the coordinates (e.g. from OpenStreetMap)
+- the page needs the home server to load. It can't be opened in the forest without signal. Data you have already logged is safe either way.
+
+The Android build (below) removes both limits.
+
+## Importing the old logbook
+
+Use Setup → Import old logbook (CSV), with columns `date,location,species,liters,note` (Finnish headers `pvm;paikka;laji;litrat;huom` also work). Put one row per species per trip. A row with an empty species and 0 liters means an empty trip. After importing, add coordinates to the new spots and the weather for those old dates is fetched automatically.
+
+## Android app
+
+GitHub builds the app automatically whenever the code changes (see `.github/workflows/android.yml`). Each build appears under **Releases** in the repository as `ForageLog-<number>.apk`.
+
+- **Install:** open the Releases page on your phone and download the newest APK. Tap it to install; Android will ask you to allow installing from your browser once. A newer build installs over the old one and keeps your data.
+- **First start:** go to Setup and enter the server address (`http://192.168.x.x:8765`), the token and your name. Your data comes over from the home server the first time it syncs. The Android app keeps its own copy and doesn't share it with the browser version.
+- **Backups:** "Export backup" opens Android's share menu, so you can save the file to Files or send it anywhere.
+- **Signing key:** the builds are signed with `build/debug.keystore`. This is fine for private testing, but a public F-Droid release should not reuse it (F-Droid signs apps with its own key anyway).
+
+## Road to F-Droid
+
+1. Choose a free licence (e.g. GPL-3.0) and put the code in a public git repo (Codeberg or GitHub).
+2. Wrap `app/` as an Android app with Capacitor (open source, builds with plain Gradle). This adds real GPS and offline use.
+3. Request inclusion at gitlab.com/fdroid/rfp, or open a merge request to fdroiddata with a build recipe.

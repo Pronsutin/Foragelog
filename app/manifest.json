@@ -1,0 +1,12 @@
+{
+  "name": "Forage Log",
+  "short_name": "Forage Log",
+  "description": "Quick mushroom find logger with automatic weather history",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#141b13",
+  "theme_color": "#1b2419",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
