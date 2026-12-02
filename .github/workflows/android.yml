@@ -43,7 +43,7 @@ jobs:
             git commit -m "Add signing key for test builds [skip ci]"
             git push
           fi
-          mkdir -p ~/.android && base64 -d build/debug.keystore.b64 > ~/.android/debug.keystore
+          base64 -d build/debug.keystore.b64 > build/forage.keystore
 
       - name: Create Android project
         run: |
@@ -57,6 +57,15 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "../ForageLog-${{ github.run_number }}.apk"
+
+      - name: Check the APK is signed with our key
+        run: |
+          # an APK signed with another key cannot be installed as an update, so refuse to publish one
+          want=$(keytool -list -v -keystore build/forage.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256: *//; s/://g' | tr 'A-F' 'a-f')
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          got=$("$signer" verify --print-certs "ForageLog-${{ github.run_number }}.apk" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: *//')
+          echo "expected $want"; echo "got      $got"
+          test -n "$want" && test "$want" = "$got"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

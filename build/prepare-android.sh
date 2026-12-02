@@ -15,6 +15,26 @@ grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application andro
 # every build gets a higher version so it installs over the previous one
 sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"0.1.${RUN}\"/" "$GRADLE"
 
+# sign every build with the key saved in the repo (build/forage.keystore, decoded by the workflow),
+# so new versions install over old ones
+cat >> "$GRADLE" <<'GRADLE_EOF'
+
+android {
+    signingConfigs {
+        forage {
+            storeFile file("${rootDir}/../build/forage.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.forage }
+        release { signingConfig signingConfigs.forage }
+    }
+}
+GRADLE_EOF
+
 # tell the app which build it is, so it can notice newer releases
 sed -i "s/^const BUILD = 0;/const BUILD = ${RUN};/" app/index.html
 grep -q "^const BUILD = ${RUN};" app/index.html
