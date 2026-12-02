@@ -16,9 +16,10 @@ grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application andro
 sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"0.1.${RUN}\"/" "$GRADLE"
 
 # app icon
+# (icons and the signing key are stored base64-encoded so they can live in the repo as text)
 for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-  cp "build/icons/ic_launcher-$d.png" "$RES/mipmap-$d/ic_launcher.png"
-  cp "build/icons/ic_launcher_round-$d.png" "$RES/mipmap-$d/ic_launcher_round.png"
+  base64 -d "build/icons/ic_launcher-$d.png.b64" > "$RES/mipmap-$d/ic_launcher.png"
+  base64 -d "build/icons/ic_launcher_round-$d.png.b64" > "$RES/mipmap-$d/ic_launcher_round.png"
 done
 rm -f "$RES"/mipmap-anydpi-v26/ic_launcher*.xml
 

@@ -36,7 +36,7 @@ jobs:
       - name: Build APK
         run: |
           # same signing key every time, so new builds install over old ones
-          mkdir -p ~/.android && cp build/debug.keystore ~/.android/debug.keystore
+          mkdir -p ~/.android && base64 -d build/debug.keystore.b64 > ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
