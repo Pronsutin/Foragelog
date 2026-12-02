@@ -40,6 +40,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:9px 14px;font-weight:600}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#1b1305}
 .chip.add{border-style:dashed;background:none}
+.chip.add.on{background:var(--acc);color:#1b1305}
 .sw{display:inline-block;width:14px;height:14px;flex:none;border-radius:50%;margin-right:6px;vertical-align:middle;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}
 .seg{display:inline-flex;background:var(--well);border-radius:10px;padding:3px}
 .seg button{background:none;border:0;padding:6px 12px;border-radius:8px;font-size:14px;font-weight:600;color:var(--dim)}
@@ -69,6 +70,7 @@ input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var
 .jlabel{font-size:12px;margin-top:4px;line-height:1.2}
 .jlabel button{background:none;border:0;color:var(--dim);font-size:12px;padding:2px 4px}
 .brushes{position:sticky;top:50px;z-index:3;background:var(--card);padding:6px 0 10px}
+.spsearch{margin-top:10px;background:var(--well);border-radius:12px;padding:10px}
 .brushes .chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
 .brushes .chip{flex:none}
 /* totals */
@@ -76,6 +78,7 @@ input[type=range]{width:100%;padding:0;border:0;background:none;accent-color:var
 .totals b{font-weight:700}
 input,select,textarea{font:inherit;color:var(--text);background:#121811;border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%}
 input[type=date]{width:auto;color-scheme:dark}
+input[type=checkbox]{width:22px;height:22px;padding:0;accent-color:var(--acc);flex:none}
 .datepick{position:relative;display:inline-block}
 .datepick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
 .swbig{display:inline-block;width:40px;height:40px;border-radius:10px;flex:none;box-shadow:0 0 0 1px var(--line)}
@@ -136,6 +139,7 @@ function doy(s){ const [y,m,d] = s.split('-').map(Number); return Math.round((Da
 function doyLabel(n){ const t = new Date(Date.UTC(2023, 0, Math.round(n))); return t.getUTCDate() + '.' + (t.getUTCMonth()+1) + '.'; }
 const p2 = n => String(n).padStart(2, '0');
 function fmtDate(s){ const [y,m,d] = s.split('-').map(Number); return `${p2(d)}.${p2(m)}.${y}`; }
+function fmtStamp(ms){ const d = new Date(ms); return `${p2(d.getDate())}.${p2(d.getMonth()+1)}.${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }
 const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function fmtShort(s){ const [y,m,d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y,m-1,d)).getUTCDay()]} ${p2(d)}.${p2(m)}.`; }
 const isNum = v => typeof v === 'number' && isFinite(v);
@@ -356,7 +360,7 @@ function paintWx(){ const el = document.getElementById('wxStatus'); if(el) el.te
 function wxInfo(L){
   if(!(isNum(L.lat) && isNum(L.lon))) return '<span class="muted">Add coordinates to get weather.</span>';
   const st = M['wx_' + L.id] || {};
-  if(st.err) return `<span class="warn">⚠ Weather failed: ${esc(st.err)}</span> <span class="muted">(${new Date(st.errAt).toLocaleString()})</span>`;
+  if(st.err) return `<span class="warn">⚠ Weather failed: ${esc(st.err)}</span> <span class="muted">(${fmtStamp(st.errAt)})</span>`;
   if(st.archFrom) return `<span class="muted">Weather ${fmtDate(st.archFrom)} → today</span>`;
   return '<span class="muted">Weather: waiting…</span>';
 }
@@ -381,7 +385,7 @@ function kmBetween(a, b){
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 /* how much a find counts when judging a place: nearby finds fully, far-away trips (other climate) barely */
-function distWeight(km){ if(km == null) return .5; if(km <= 75) return 1; if(km <= 200) return .5; if(km <= 400) return .2; return .05; }
+function distWeight(km){ if(km == null) return .3; if(km <= 75) return 1; if(km <= 200) return .5; if(km <= 400) return .2; return .05; }
 function wquant(pairs, q){ // pairs: [value, weight]
   const a = [...pairs].sort((x, y) => x[0] - y[0]); const tot = a.reduce((s, x) => s + x[1], 0);
   let cum = 0; for(const [v, w] of a){ cum += w; if(cum >= q * tot - 1e-9) return v; } return a[a.length-1][0];
@@ -445,7 +449,7 @@ async function sync(manual){
     const js = await r.json();
     const n = await mergeRecords(js.records);
     await setMeta('lastSync', Date.now());
-    syncState = {st:'ok', msg:'synced ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})};
+    syncState = {st:'ok', msg:'synced ' + fmtStamp(Date.now()).slice(11)};
     if(manual) toast(n ? `Synced – ${n} update(s) received` : 'Synced ✓');
     if(n){ if(tab !== 'log') render(); refreshWeather(); }
   }catch(e){
@@ -478,13 +482,44 @@ function newDraft(){
 let draftTimer = null;
 function keepDraft(){ clearTimeout(draftTimer); draftTimer = setTimeout(() => setMeta('draft', draft), 400); }
 
+function spUse(){ const cnt = {}; for(const f of live('finds')) for(const s of Object.keys(tally(f))) cnt[s] = (cnt[s] || 0) + 1; return cnt; }
 function speciesByUse(){
-  const cnt = {}; for(const f of live('finds')) for(const s of Object.keys(tally(f))) cnt[s] = (cnt[s] || 0) + 1;
+  const cnt = spUse();
   return live('species').sort((a, b) => (cnt[b.id] || 0) - (cnt[a.id] || 0) || a.name.localeCompare(b.name));
 }
+/* "common" species are shown as buttons on the log screen; the rest are behind the search.
+   Unset = automatic: the built-in ones, plus anything you've logged 3+ times. */
+function isCommon(s, cnt){ if(s.common != null) return s.common; return s.id.startsWith('def-s-') || ((cnt || spUse())[s.id] || 0) >= 3; }
+const OTHER_LOC = 'def-l-other';
+const hasCoords = L => L && isNum(L.lat) && isNum(L.lon);
 function locationsByUse(){
   const last = {}; for(const f of live('finds')) if(!last[f.locationId] || f.date > last[f.locationId]) last[f.locationId] = f.date;
-  return live('locations').sort((a, b) => (last[b.id] || '').localeCompare(last[a.id] || '') || a.name.localeCompare(b.name));
+  return live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || (last[b.id] || '').localeCompare(last[a.id] || '') || a.name.localeCompare(b.name));
+}
+const fold = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+let spSearch = null;   // {k: container key or 'paint', q: text}
+function spResultsHTML(){
+  const k = spSearch.k, q = fold(spSearch.q.trim());
+  const shown = new Set(spChipList().map(s => s.id));
+  const list = speciesByUse().filter(s => !shown.has(s.id) && (!q || fold(s.name).includes(q))).slice(0, 24);
+  let h = list.map(s => `<button class="chip" data-act="pickSp" data-k="${k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('');
+  const exact = live('species').some(s => fold(s.name) === q);
+  if(q && !exact) h += `<button class="chip add" data-act="newSp" data-k="${k}">+ Add “${esc(spSearch.q.trim())}”</button>`;
+  if(!h) h = `<span class="muted small">${q ? 'No match' : 'All your species are already shown – type a name to add a new one'}</span>`;
+  return h;
+}
+/* species buttons on the log screen: common ones + any already used in this entry */
+function spChipList(){
+  const cnt = spUse(); const used = new Set();
+  if(draft) for(const L of draft.loads) for(const s of Object.keys(L.mix)) used.add(s);
+  if(brush) used.add(brush);
+  return speciesByUse().filter(s => isCommon(s, cnt) || used.has(s.id));
+}
+function moreChipHTML(k){
+  const open = spSearch && spSearch.k === k;
+  let h = `<button class="chip add ${open ? 'on' : ''}" data-act="moreSp" data-k="${k}">🔍 More…</button>`;
+  if(open) h = h + `</div><div class="spsearch"><input data-field="spq" data-k="${k}" value="${esc(spSearch.q)}" placeholder="Search or add a species…" autocomplete="off"><div class="chips" id="spres" style="margin-top:8px">${spResultsHTML()}</div>`;
+  return h;
 }
 const spName = id => (byId('species', id) || {name:'?'}).name;
 const spColor = id => (byId('species', id) || {}).color || '#888';
@@ -593,7 +628,7 @@ function viewLog(){
   const locs = locationsByUse();
   const banner = updateBanner();
   const ft = draft.locationId ? features(draft.locationId, draft.date) : null;
-  const sp = speciesByUse();
+  const sp = spChipList();
   const mode = logMode();
   let h = banner + `<div class="card">`;
   if(draft.id) h += `<div class="row between" style="margin-bottom:8px"><b>Editing entry</b><span><button class="btn small ghost danger" data-act="delFind" data-id="${draft.id}">Delete</button><button class="btn small ghost" data-act="cancelEdit">Cancel</button></span></div>`;
@@ -606,9 +641,9 @@ function viewLog(){
   h += `<div class="row between" style="margin-top:14px"><h3 style="margin:0">Containers</h3><div class="seg"><button class="${mode === 'list' ? 'on' : ''}" data-act="mode" data-m="list">List</button><button class="${mode === 'paint' ? 'on' : ''}" data-act="mode" data-m="paint">Paint</button></div></div>`;
 
   if(mode === 'paint'){
-    if(!brush || !byId('species', brush)) brush = sp[0] ? sp[0].id : null;
+    if(!brush || !byId('species', brush) || byId('species', brush).deleted) brush = sp[0] ? sp[0].id : null;
     if(draft.loads.length){
-      h += `<div class="brushes"><div class="small muted" style="margin-bottom:6px">Pick a mushroom, then drag up in a container to fill it. Drag down to remove.</div><div class="chips">${sp.map(s => `<button class="chip ${s.id === brush ? 'on' : ''}" data-act="brush" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}</div></div>`;
+      h += `<div class="brushes"><div class="small muted" style="margin-bottom:6px">Pick a mushroom, then drag up in a container to fill it. Drag down to remove.</div><div class="chips">${sp.map(s => `<button class="chip ${s.id === brush ? 'on' : ''}" data-act="brush" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}${moreChipHTML('paint')}</div></div>`;
       h += `<div class="jars">${draft.loads.map(L => { const c = byId('containers', L.c) || {name:'?', liters:0}; return `<div class="jarwrap"><div class="jar" data-k="${L.k}">${jarInnerHTML(L)}</div><div class="jlabel">${esc(c.name)}<br><span class="muted">${c.liters} L</span><br><button data-act="clearLoad" data-k="${L.k}">clear</button><button data-act="rmLoad" data-k="${L.k}">✕</button></div></div>`; }).join('')}</div>`;
     }
   } else {
@@ -616,7 +651,7 @@ function viewLog(){
       const open = draft.open === L.k;
       h += `<div class="load ${open ? 'open' : ''}" data-k="${L.k}"><div class="lhead" data-act="openLoad" data-k="${L.k}">${loadHeadHTML(L)}</div>`;
       if(open){
-        h += `<div class="lbody"><div class="chips" style="margin-top:10px">${sp.map(s => `<button class="chip ${L.mix[s.id] != null ? 'on' : ''}" data-act="toggleSp" data-k="${L.k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}</div>`;
+        h += `<div class="lbody"><div class="chips" style="margin-top:10px">${sp.map(s => `<button class="chip ${L.mix[s.id] != null ? 'on' : ''}" data-act="toggleSp" data-k="${L.k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}${moreChipHTML(L.k)}</div>`;
         for(const [s, p] of Object.entries(L.mix)){
           h += `<div class="srow"><div class="top"><span>${dot(s)}${esc(spName(s))}</span><span class="row" style="gap:6px"><button class="btn small" data-act="rest" data-k="${L.k}" data-id="${s}" title="fill the rest of the container">Rest</button><span class="v" data-lbl="${L.k}|${s}">${p}%</span></span></div>
             <input type="range" min="0" max="${MAXP}" step="5" value="${p}" data-field="loadPct" data-k="${L.k}" data-id="${s}"></div>`;
@@ -628,7 +663,8 @@ function viewLog(){
   }
   h += `<div class="chips" style="margin-top:10px">${live('containers').filter(c => !c.system).map(c => `<button class="chip add" data-act="addLoad" data-id="${c.id}">+ ${esc(c.name)}</button>`).join('')}${draft.loads.length ? `<button class="chip add" data-act="clearAll">Clear all</button>` : ''}</div>`;
   h += `<div class="totals" id="totals">${totalsHTML()}</div>`;
-  h += `<label class="f">Note</label><textarea data-field="draftNote" placeholder="optional">${esc(draft.note)}</textarea>`;
+  const other = draft.locationId === OTHER_LOC;
+  h += `<label class="f">${other ? '<b class="near">Where was this?</b> (Other place)' : 'Note'}</label><textarea data-field="draftNote" placeholder="${other ? 'e.g. roadside spruce forest near Lahti' : 'optional'}">${esc(draft.note)}</textarea>`;
   h += `<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="saveFind">Save</button><button class="btn" data-act="saveEmpty">Nothing found</button></div>`;
   h += `</div>`;
   const recent = live('finds').sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt).slice(0, 4);
@@ -658,7 +694,8 @@ function viewNow(){
   if(!nowDate) nowDate = tdy;
   const locs = live('locations');
   const Pc = {}; const Pof = id => Pc[id] || (Pc[id] = profiles(id));
-  if(!profLoc || !byId('locations', profLoc) || byId('locations', profLoc).deleted) profLoc = (M.lastLoc && byId('locations', M.lastLoc) && !byId('locations', M.lastLoc).deleted) ? M.lastLoc : (locs[0] && locs[0].id);
+  const okLoc = id => { const L = id && byId('locations', id); return L && !L.deleted && hasCoords(L); };
+  if(!okLoc(profLoc)) profLoc = okLoc(M.lastLoc) ? M.lastLoc : ((locs.find(hasCoords) || {}).id || null);
   let h = `<div class="card"><div class="row between"><h2 style="margin:0">What to look for</h2>
     <select data-field="nowDate" style="width:auto">${[0,1,2,3,4,5,6].map(i => { const d = addDays(tdy, i); return `<option value="${d}" ${d === nowDate ? 'selected' : ''}>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : fmtShort(d)}</option>`; }).join('')}</select></div>
     <div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
@@ -667,7 +704,7 @@ function viewNow(){
   const finds = live('finds');
   const d = doy(nowDate);
   const bets = [];
-  for(const L of locs){
+  for(const L of locs.filter(hasCoords)){
     const ft = features(L.id, nowDate);
     const trips = finds.filter(f => f.locationId === L.id);
     for(const [sid, pr] of Object.entries(Pof(L.id))){
@@ -697,7 +734,7 @@ function viewNow(){
   h += `<div class="small muted" style="margin-top:8px">Based only on your own log: time of year, rain over the previous 14 days and mean temperature over the previous 7 days, compared with the conditions when you found each species. Finds near the location count fully, finds far away (another climate) count very little. <span class="ok">Green</span> = typical, <span class="near">amber</span> = unusual but seen before, <span class="no">red</span> = outside what you've seen.</div></div>`;
 
   h += `<div class="card"><h3>Conditions</h3><table><tr><th>Location</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th><th class="n">Rain next 7 d</th></tr>`;
-  for(const L of locs){
+  for(const L of locs.filter(L => L.id !== OTHER_LOC)){
     const ft = features(L.id, nowDate), fr = forecastRain(L.id, tdy, 7);
     const st = M['wx_' + L.id] || {};
     const noCoord = !(isNum(L.lat) && isNum(L.lon));
@@ -708,7 +745,7 @@ function viewNow(){
 
   const P = Pof(profLoc);
   const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => P[a].season.p50 - P[b].season.p50);
-  h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>around ${esc(L.name)}</option>`).join('')}</select></div>`;
+  h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.filter(hasCoords).map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>around ${esc(L.name)}</option>`).join('')}</select></div>`;
   if(!ids.length) h += `<div class="muted">No finds within ~200 km of ${esc(locName(profLoc))} yet.</div></div>`;
   if(ids.length){
     h += `<table class="prof"><tr><th>Species</th><th>Season</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th></tr>`;
@@ -808,7 +845,7 @@ function viewSetup(){
   for(const L of live('locations').sort((a, b) => a.name.localeCompare(b.name))){
     h += `<div class="locrow"><input data-field="loc.name" data-id="${L.id}" value="${esc(L.name)}">
       <div class="grid2" style="margin-top:6px"><input inputmode="decimal" data-field="loc.lat" data-id="${L.id}" value="${isNum(L.lat) ? L.lat : ''}" placeholder="latitude"><input inputmode="decimal" data-field="loc.lon" data-id="${L.id}" value="${isNum(L.lon) ? L.lon : ''}" placeholder="longitude"></div>
-      <div class="small" style="margin-top:6px">${wxInfo(L)}</div>
+      <div class="small" style="margin-top:6px">${L.id === OTHER_LOC && !hasCoords(L) ? '<span class="muted">For one-off places – no coordinates, write the place in the note. Not used for predictions.</span>' : wxInfo(L)}</div>
       <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button></div></div>`;
   }
   h += `<button class="btn" data-act="addLoc">+ Add location</button></div>`;
@@ -817,15 +854,23 @@ function viewSetup(){
   for(const c of live('containers').filter(c => !c.system)) h += `<div class="row" style="margin-bottom:6px"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(c.name)}"><input style="width:80px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>`;
   h += `<button class="btn" data-act="addCont">+ Add container</button></div>`;
 
-  h += `<div class="card"><h3>Species</h3>`;
-  for(const s of live('species').sort((a, b) => a.name.localeCompare(b.name))) h += `<div class="locrow"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button></div>
+  const cnt = spUse();
+  const spAll = live('species').sort((a, b) => a.name.localeCompare(b.name));
+  const groups = [['On the log screen', spAll.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spAll.filter(s => !isCommon(s, cnt))]];
+  h += `<div class="card"><h3>Species</h3><div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
+    <input data-field="spFilter" placeholder="Filter species…" style="margin-bottom:8px" autocomplete="off">`;
+  for(const [title, list] of groups){
+    h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title} (${list.length})</div>`;
+    for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(s.name))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button></div>
+    <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· logged ${cnt[s.id] || 0}×</span></label>
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><span class="swbig" style="${spBg(s.id)}"></span><input type="color" style="width:44px;padding:2px;height:40px;flex:none" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><select style="flex:1" data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === spPattern(s.id) ? 'selected' : ''}>${P.name}</option>`).join('')}</select></div></div>`;
+  }
   h += `<button class="btn" data-act="addSp">+ Add species</button></div>`;
 
   h += `<div class="card"><h3>Home sync</h3><div class="small muted">Runs against the small sync server on your home computer. Syncs automatically whenever this device can reach it; works fine offline otherwise.</div>
     <label class="f">Server address</label><input data-field="syncUrl" value="${esc(M.syncUrl || '')}" placeholder="http://192.168.1.20:8765">
     <label class="f">Token (if the server uses one)</label><input data-field="syncToken" value="${esc(M.syncToken || '')}" placeholder="optional">
-    <div class="row" style="margin-top:10px"><button class="btn" data-act="syncNow">Sync now</button><span class="small muted">${M.lastSync ? 'Last sync ' + new Date(M.lastSync).toLocaleString() : 'Never synced'}</span></div></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="syncNow">Sync now</button><span class="small muted">${M.lastSync ? 'Last sync ' + fmtStamp(M.lastSync) : 'Never synced'}</span></div></div>`;
 
   h += `<div class="card"><h3>Data</h3><div class="row">
     <button class="btn" data-act="export">Export backup</button>
@@ -902,6 +947,18 @@ document.addEventListener('click', async e => {
     }
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
+    case 'moreSp': spSearch = spSearch && spSearch.k === k ? null : {k, q: ''}; render(); { const qi = document.querySelector('[data-field=spq]'); if(qi) qi.focus(); } break;
+    case 'pickSp': case 'newSp': {
+      let sid = id;
+      if(act === 'newSp'){
+        const name = spSearch.q.trim(); if(!name) break;
+        const rec = {id: uid(), name, color: COLORS[live('species').length % COLORS.length]};
+        await saveRec('species', rec); sid = rec.id; toast(`Added “${name}”`);
+      }
+      if(k === 'paint') brush = sid;
+      else { const Lk = loadByK(k); if(Lk && Lk.mix[sid] == null){ const rest = 100 - loadFill(Lk); Lk.mix[sid] = rest >= 5 ? rest : 10; keepDraft(); } }
+      spSearch = null; render(); break;
+    }
     case 'getUpdate': if(update) location.href = update.url; break;   // Android opens it in the browser, which downloads the APK
     case 'export': download(`foragelog-${today()}.json`, JSON.stringify({app:'foragelog', version:2, exported:new Date().toISOString(), records:Object.fromEntries(COLS.map(c => [c, S[c]]))}, null, 1)); break;
     case 'exportCsv': download(`foragelog-${today()}.csv`, toCsv(), 'text/csv'); break;
@@ -915,6 +972,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const el = e.target, f = el.dataset.field;
   if(f === 'draftNote'){ draft.note = el.value; keepDraft(); }
+  else if(f === 'spq'){ spSearch.q = el.value; const r = document.getElementById('spres'); if(r) r.innerHTML = spResultsHTML(); }
+  else if(f === 'spFilter'){ const q = fold(el.value.trim()); document.querySelectorAll('[data-spname]').forEach(row => { row.style.display = !q || row.dataset.spname.includes(q) ? '' : 'none'; }); }
   else if(f === 'loadPct'){
     const L = loadByK(el.dataset.k), s = el.dataset.id; if(!L) return;
     const others = loadFill(L) - (L.mix[s] || 0);
@@ -924,6 +983,14 @@ document.addEventListener('input', e => {
     const lbl = document.querySelector(`[data-lbl="${L.k}|${s}"]`); if(lbl) lbl.textContent = v + '%';
     paintLoadBits(L);
   }
+});
+
+/* Enter in the species search: pick the first match, or add the typed name */
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Enter' || e.target.dataset.field !== 'spq') return;
+  e.preventDefault();
+  const b = document.querySelector('#spres [data-act=pickSp]') || document.querySelector('#spres [data-act=newSp]');
+  if(b) b.click();
 });
 
 /* paint mode: drag inside a container */
@@ -981,13 +1048,14 @@ document.addEventListener('change', async e => {
   }
   else if(f.startsWith('sp.')){
     const s = {...byId('species', id)};
-    if(f === 'sp.name') s.name = v.trim() || s.name; else if(f === 'sp.pattern') s.pattern = v; else s.color = v;
+    if(f === 'sp.name') s.name = v.trim() || s.name; else if(f === 'sp.pattern') s.pattern = v; else if(f === 'sp.common') s.common = el.checked; else s.color = v;
     await saveRec('species', s); render();
   }
 });
 
 async function saveFind(empty){
   if(!draft.locationId){ toast('Pick a location first'); return; }
+  if(draft.locationId === OTHER_LOC && !draft.note.trim()){ toast('Write in the note where this was'); const n = document.querySelector('[data-field=draftNote]'); if(n) n.focus(); return; }
   const loads = draft.loads.map(L => ({c: L.c, mix: Object.entries(L.mix).filter(([, p]) => p > 0).map(([s, p]) => ({s, p}))}));
   const filled = loads.filter(L => L.mix.length);
   if(!empty && !filled.length){ toast(draft.loads.length ? 'Fill a container – or tap “Nothing found”' : 'Add a container – or tap “Nothing found”'); return; }
@@ -1092,6 +1160,10 @@ function toCsv(){
   for(const m of await DB.all('meta')) M[m.k] = m.v;
   for(const w of await DB.all('weather')){ (W[w.loc] = W[w.loc] || {})[w.d] = {p: w.p, t: w.t, fc: w.fc}; }
   await seedDefaults();
+  if(!M.seededOther){
+    if(!byId('locations', OTHER_LOC)){ const o = {id: OTHER_LOC, name: 'Other place', lat: null, lon: null, updatedAt: 1}; S.locations.push(o); await DB.putMany('locations', [o]); }
+    await setMeta('seededOther', true);
+  }
   // resume an unfinished entry from today
   if(M.draft && M.draft.loads && (M.draft.id || M.draft.date === today())) draft = M.draft;
   if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
