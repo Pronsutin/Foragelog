@@ -86,7 +86,35 @@ input[type=date]{width:auto;color-scheme:dark}
 input[type=checkbox]{width:22px;height:22px;padding:0;accent-color:var(--acc);flex:none}
 .datepick{position:relative;display:inline-block}
 .datepick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
+.lookrow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-top:8px}
+.lookrow .patpick{flex:1 1 100%;order:5}
+.lookprev{display:flex;align-items:center;gap:6px;flex:none}
+.lookprev .pd{width:26px;height:26px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}
+.lookprev .pb{width:34px;height:12px;border-radius:6px}
+.pick{display:flex;align-items:center;gap:6px;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:4px 8px;font-size:14px;cursor:pointer;min-width:0}
+.pick input[type=color]{-webkit-appearance:none;appearance:none;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;flex:none;cursor:pointer}
+.pick input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.pick input[type=color]::-webkit-color-swatch{border:2px solid rgba(255,255,255,.25);border-radius:50%}
+.pick input[type=color]::-moz-color-swatch{border:2px solid rgba(255,255,255,.25);border-radius:50%}
+.pick select{border:0;background:none;padding:6px 0;min-width:0;width:100%}
+.pframe{width:26px;height:26px;border-radius:6px;flex:none;box-shadow:inset 0 0 0 1.5px rgba(236,239,230,.4)}
+.lookpanel{margin-top:10px;background:var(--well);border-radius:12px;padding:10px}
+.lookdemo{display:flex;align-items:flex-end;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.lookdemo .d1{width:40px;height:40px;border-radius:50%}
+.lookdemo .d2{width:110px;height:16px;border-radius:8px;align-self:center}
+.lookdemo .d3{width:34px;height:80px;border-radius:6px 6px 10px 10px}
+.lp{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.lpl{width:104px;font-size:13px;font-weight:600;color:var(--dim)}
+.lookpanel .seg{background:var(--card2)}
+.pixgrid{display:grid;grid-template-columns:repeat(8,26px);gap:2px}
+.pixgrid button{width:26px;height:26px;border:1px solid var(--line);border-radius:4px;background:#1a2318;padding:0}
+.pixgrid button.on{background:var(--text);border-color:var(--text)}
 .swbig{display:inline-block;width:40px;height:40px;border-radius:10px;flex:none;box-shadow:0 0 0 1px var(--line)}
+details.sec summary{list-style:none;display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin:-4px 0;padding:4px 0}
+details.sec summary::-webkit-details-marker{display:none}
+details.sec summary h3{margin:0}
+details.sec .chev{display:inline-block;transition:transform .15s;margin-left:6px}
+details.sec[open] .chev{transform:rotate(90deg)}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .grid3 select{padding:9px 6px;font-size:14px}
 tr.tap{cursor:pointer}
@@ -474,6 +502,8 @@ let brush = null;          // species currently painted with (paint mode)
 let nowDate = null;
 let histYear = 'all', histSpecies = 'all', histLoc = 'all', histLimit = 60;
 let profLoc = null;
+const openSecs = new Set();   // which Setup sections are unfolded
+const openLook = new Set();   // species with the 🎨 panel open
 const logMode = () => M.logMode || 'list';
 
 function newDraft(){
@@ -572,22 +602,52 @@ function iconSVG(key, size=18){
 }
 const DEFAULT_PATTERN = {'def-s-chanterelle':'waves','def-s-funnel-chanterelle':'zigzag','def-s-porcini-bolete':'pores','def-s-birch-bolete':'flecks','def-s-hedgehog':'spines','def-s-black-trumpet':'fibers','def-s-milk-cap':'drops','def-s-russula':'cracks'};
 const spPattern = id => { const s = byId('species', id) || {}; return s.pattern || DEFAULT_PATTERN[id] || 'none'; };
-function inkFor(hex){ // dark marks on light colours, light marks on dark ones
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if(!m) return 'rgba(0,0,0,.35)';
-  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  return (0.299*r + 0.587*g + 0.114*b) > 140 ? 'rgba(0,0,0,.38)' : 'rgba(255,255,255,.5)';
+function rgbOf(hex){ const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if(!m) return [136,136,136]; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+const hexOf = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mixHex = (a, b, t=.5) => { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)); };
+const lumOf = hex => { const [r, g, b] = rgbOf(hex); return 0.299*r + 0.587*g + 0.114*b; };
+/* species "look": everything beyond colour + pattern is optional (the 🎨 More panel).
+   look = {grad: 'glow'|'ring', c2, size: .7|1|1.5, rot: 0|90, ink: '#hex'|null, inkOp: 0.15–1, pix: '0101…' (8×8 hand-drawn pattern)}
+   Shading is always centre-to-edge, so it fits round dots, thin bars and tall jars alike;
+   patterns are always repeating tiles, so they work at any size. */
+const lookOf = id => (byId('species', id) || {}).look || {};
+function patTile(pat, ink, look){
+  if(pat === 'custom'){
+    const pix = String(look.pix || '').padEnd(64, '0'); let body = '';
+    for(let i = 0; i < 64; i++) if(pix[i] === '1') body += `<rect x="${(i % 8) * 1.5}" y="${Math.floor(i / 8) * 1.5}" width="1.5" height="1.5" fill="${ink}"/>`;
+    return body ? {w: 12, h: 12, body} : null;
+  }
+  const P = PATTERNS[pat]; return P && P.svg ? {w: P.w, h: P.h, body: P.svg(ink)} : null;
+}
+function tileURL(T, rot){
+  let {w, h, body} = T;
+  if(rot === 90){ body = `<g transform="translate(${h} 0) rotate(90)">${body}</g>`; [w, h] = [h, w]; }
+  return {w, h, url: `url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}')`};
 }
 const bgCache = {};
 function spBg(id, scale=1){
-  const color = spColor(id), pat = spPattern(id), key = color + pat + scale;
+  const color = spColor(id), pat = spPattern(id), look = lookOf(id);
+  const key = JSON.stringify([color, pat, look, scale]);
   if(bgCache[key]) return bgCache[key];
-  const P = PATTERNS[pat];
+  const shaded = look.grad === 'glow' || look.grad === 'ring', c2 = look.c2 || color;
+  let ink;
+  if(look.ink) ink = `rgba(${rgbOf(look.ink).join(',')},${look.inkOp ?? .7})`;
+  else { const light = lumOf(shaded ? mixHex(color, c2) : color) > 140; ink = `rgba(${light ? '0,0,0' : '255,255,255'},${look.inkOp ?? (light ? .38 : .5)})`; }
+  const imgs = [], sizes = [], reps = [];
+  const T = patTile(pat, ink, look);
+  if(T){ const t = tileURL(T, look.rot), sc = scale * (look.size || 1); imgs.push(t.url); sizes.push(`${t.w * sc}px ${t.h * sc}px`); reps.push('repeat'); }
+  if(look.grad === 'glow'){ imgs.push(`radial-gradient(ellipse at center, ${c2} 0%, ${color} 92%)`); sizes.push('100% 100%'); reps.push('no-repeat'); }
+  if(look.grad === 'ring'){ imgs.push(`radial-gradient(ellipse at center, ${color} 45%, ${c2} 100%)`); sizes.push('100% 100%'); reps.push('no-repeat'); }
   let css = `background-color:${color};`;
-  if(P && P.svg){
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${P.w}" height="${P.h}" viewBox="0 0 ${P.w} ${P.h}">${P.svg(inkFor(color))}</svg>`;
-    css += `background-image:url('data:image/svg+xml,${encodeURIComponent(svg)}');background-size:${P.w*scale}px ${P.h*scale}px;`;
-  }
+  if(imgs.length) css += `background-image:${imgs.join(',')};background-size:${sizes.join(',')};background-repeat:${reps.join(',')};`;
   return bgCache[key] = css;
+}
+/* small grey sample of a pattern, for the pattern picker */
+function patSample(pat, look){
+  const T = patTile(pat, 'rgba(236,239,230,.85)', look || {});
+  if(!T) return 'background:var(--well)';
+  const t = tileURL(T, 0);
+  return `background-color:var(--well);background-image:${t.url};background-size:${t.w}px ${t.h}px`;
 }
 const dot = id => `<span class="sw" style="${spBg(id, .75)}"></span>`;
 
@@ -870,12 +930,50 @@ function placeCard(locId, trips){
 }
 
 /* ---------- SETUP ---------- */
+function lookRowHTML(s){
+  const pat = spPattern(s.id), look = s.look || {}, fancy = Object.keys(look).length > 0, open = openLook.has(s.id);
+  let h = `<div class="lookrow">
+    <span class="lookprev"><span class="pd" style="${spBg(s.id)}"></span><span class="pb" style="${spBg(s.id)}"></span></span>
+    <label class="pick" title="Change colour"><input type="color" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><span>Colour</span></label>
+    <label class="pick patpick" title="Change pattern"><span class="pframe" style="${patSample(pat, look)}"></span><select data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === pat ? 'selected' : ''}>${P.name}</option>`).join('')}<option value="custom" ${pat === 'custom' ? 'selected' : ''}>Draw your own…</option></select></label>
+    <span class="grow"></span><button class="btn small ${open ? 'primary' : 'ghost'}" data-act="lookMore" data-id="${s.id}" title="more options">🎨 More${fancy && !open ? ' •' : ''}</button></div>`;
+  if(open) h += lookPanelHTML(s);
+  return h;
+}
+function segHTML(id, key, cur, opts){
+  return `<div class="seg">${opts.map(([v, label]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-act="look" data-id="${id}" data-k="${key}" data-n="${v}">${label}</button>`).join('')}</div>`;
+}
+function lookPanelHTML(s){
+  const look = s.look || {}, id = s.id, pat = spPattern(id), bg = spBg(id);
+  let h = `<div class="lookpanel">
+    <div class="lookdemo"><span class="d1" style="${bg}"></span><span class="d2" style="${bg}"></span><span class="d3" style="${bg}"></span><span class="small muted">how it looks as a dot, a bar and a jar</span></div>
+    <div class="lp"><span class="lpl">Shading</span>${segHTML(id, 'grad', look.grad || 'none', [['none','None'],['glow','Glow'],['ring','Edge']])}
+      ${look.grad === 'glow' || look.grad === 'ring' ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.c2" data-id="${id}" value="${look.c2 || s.color || '#888888'}"><span>${look.grad === 'glow' ? 'Centre' : 'Edge'}</span></label>` : ''}</div>`;
+  if(pat !== 'none'){
+    h += `<div class="lp"><span class="lpl">Pattern size</span>${segHTML(id, 'size', look.size || 1, [[.7,'Small'],[1,'Normal'],[1.5,'Large']])}</div>
+    <div class="lp"><span class="lpl">Direction</span>${segHTML(id, 'rot', look.rot || 0, [[0,'Normal'],[90,'Turned']])}</div>
+    <div class="lp"><span class="lpl">Pattern colour</span>${segHTML(id, 'inkMode', look.ink ? 'custom' : 'auto', [['auto','Auto'],['custom','Own']])}
+      ${look.ink ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.ink" data-id="${id}" value="${look.ink}"><span>Marks</span></label>` : ''}</div>
+    <div class="lp"><span class="lpl">Strength</span><input type="range" min="15" max="100" step="5" value="${Math.round((look.inkOp ?? .5) * 100)}" data-field="look.inkOp" data-id="${id}" style="width:60%"></div>`;
+  }
+  if(pat === 'custom'){
+    const pix = String(look.pix || '').padEnd(64, '0');
+    h += `<div class="lp" style="align-items:flex-start"><span class="lpl">Your pattern<br><span class="muted small" style="font-weight:400">tap squares; it repeats in every direction</span></span>
+      <div><div class="pixgrid">${[...pix].map((v, i) => `<button class="${v === '1' ? 'on' : ''}" data-act="pix" data-id="${id}" data-n="${i}" aria-label="square ${i + 1}"></button>`).join('')}</div>
+      <div class="row" style="margin-top:6px"><button class="btn small" data-act="pixAll" data-id="${id}" data-n="clear">Clear</button><button class="btn small" data-act="pixAll" data-id="${id}" data-n="invert">Invert</button></div></div></div>`;
+  }
+  h += `<div class="row between" style="margin-top:10px"><button class="btn small ghost" data-act="lookReset" data-id="${id}">Back to simple</button><button class="btn small primary" data-act="lookMore" data-id="${id}">Done</button></div></div>`;
+  return h;
+}
+function secOpen(key, title, info){
+  return `<details class="card sec" data-sec="${key}" ${openSecs.has(key) ? 'open' : ''}><summary><h3>${title}</h3><span class="muted small">${info} <span class="chev">▸</span></span></summary><div style="margin-top:12px"></div>`;
+}
 function viewSetup(){
   let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Build ${BUILD}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>` : '');
   h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
   const lcnt = locUse();
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
-  h += `<div class="card"><h3>Locations</h3><div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
+  h += secOpen('loc', 'Locations', `${locAll.length} ${locAll.length === 1 ? 'place' : 'places'}`) + `<div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
     <input data-field="locFilter" placeholder="Filter places…" style="margin-bottom:8px" autocomplete="off">`;
   for(const [title, list] of [['On the log screen', locAll.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locAll.filter(L => !isCommonLoc(L, lcnt))]]){
   h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title} (${list.length})</div>`;
@@ -887,25 +985,25 @@ function viewSetup(){
       <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button></div></div>`;
   }
   }
-  h += `<button class="btn" data-act="addLoc">+ Add location</button></div>`;
+  h += `<button class="btn" data-act="addLoc">+ Add location</button></details>`;
 
-  h += `<div class="card"><h3>Containers</h3>`;
+  h += secOpen('cont', 'Containers', `${live('containers').filter(c => !c.system).length}`);
   for(const c of live('containers').filter(c => !c.system)) h += `<div class="locrow"><div class="row" style="flex-wrap:nowrap"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(c.name)}"><input style="width:70px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>
     <div class="icpick">${Object.entries(CONT_ICONS).map(([k, I]) => `<button class="${contIcon(c) === k ? 'on' : ''}" data-act="contIcon" data-id="${c.id}" data-n="${k}" title="${I.name}">${iconSVG(k, 22)}</button>`).join('')}</div></div>`;
-  h += `<button class="btn" data-act="addCont">+ Add container</button></div>`;
+  h += `<button class="btn" data-act="addCont">+ Add container</button></details>`;
 
   const cnt = spUse();
   const spAll = live('species').sort((a, b) => a.name.localeCompare(b.name));
   const groups = [['On the log screen', spAll.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spAll.filter(s => !isCommon(s, cnt))]];
-  h += `<div class="card"><h3>Species</h3><div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
+  h += secOpen('sp', 'Species', `${spAll.length} species`) + `<div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
     <input data-field="spFilter" placeholder="Filter species…" style="margin-bottom:8px" autocomplete="off">`;
   for(const [title, list] of groups){
     h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title} (${list.length})</div>`;
     for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(s.name))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button></div>
     <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· logged ${cnt[s.id] || 0}×</span></label>
-    <div class="row" style="margin-top:6px;flex-wrap:nowrap"><span class="swbig" style="${spBg(s.id)}"></span><input type="color" style="width:44px;padding:2px;height:40px;flex:none" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><select style="flex:1" data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === spPattern(s.id) ? 'selected' : ''}>${P.name}</option>`).join('')}</select></div></div>`;
+    ${lookRowHTML(s)}</div>`;
   }
-  h += `<button class="btn" data-act="addSp">+ Add species</button></div>`;
+  h += `<button class="btn" data-act="addSp">+ Add species</button></details>`;
 
   h += `<div class="card"><h3>Home sync</h3><div class="small muted">Runs against the small sync server on your home computer. Syncs automatically whenever this device can reach it; works fine offline otherwise.</div>
     <label class="f">Server address</label><input data-field="syncUrl" value="${esc(M.syncUrl || '')}" placeholder="http://192.168.1.20:8765">
@@ -988,6 +1086,22 @@ document.addEventListener('click', async e => {
     }
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
+    case 'lookMore': openLook.has(id) ? openLook.delete(id) : openLook.add(id); render(); break;
+    case 'look': case 'pix': case 'pixAll': case 'lookReset': {
+      const sp = byId('species', id); if(!sp) break;
+      const look = {...(sp.look || {})}; let pattern = sp.pattern;
+      if(act === 'lookReset'){ await saveRec('species', {...sp, look: undefined}); render(); break; }
+      if(act === 'pix'){ const a = [...String(look.pix || '').padEnd(64, '0')]; a[+b.dataset.n] = a[+b.dataset.n] === '1' ? '0' : '1'; look.pix = a.join(''); }
+      else if(act === 'pixAll'){ const a = String(look.pix || '').padEnd(64, '0'); look.pix = b.dataset.n === 'clear' ? '0'.repeat(64) : [...a].map(v => v === '1' ? '0' : '1').join(''); }
+      else {
+        const k = b.dataset.k, v = b.dataset.n;
+        if(k === 'grad'){ if(v === 'none') delete look.grad; else { look.grad = v; if(!look.c2) look.c2 = v === 'glow' ? mixHex(sp.color || '#888888', '#ffffff', .45) : mixHex(sp.color || '#888888', '#000000', .4); } }
+        else if(k === 'inkMode'){ if(v === 'auto') delete look.ink; else look.ink = lumOf(sp.color || '#888888') > 140 ? '#3a2a10' : '#fff6e0'; }
+        else if(k === 'size'){ if(+v === 1) delete look.size; else look.size = +v; }
+        else if(k === 'rot'){ if(+v === 0) delete look.rot; else look.rot = +v; }
+      }
+      await saveRec('species', {...sp, pattern, look}); render(); break;
+    }
     case 'contIcon': { const c = byId('containers', id); if(c){ await saveRec('containers', {...c, icon: b.dataset.n}); render(); } break; }
     case 'moreSp': spSearch = spSearch && spSearch.k === k ? null : {k, q: ''}; render(); { const qi = document.querySelector('[data-field=spq]'); if(qi) qi.focus(); } break;
     case 'pickSp': case 'newSp': {
@@ -1028,6 +1142,11 @@ document.addEventListener('input', e => {
     paintLoadBits(L);
   }
 });
+
+document.addEventListener('toggle', e => {
+  const d = e.target; if(!d.dataset || !d.dataset.sec) return;
+  if(d.open) openSecs.add(d.dataset.sec); else openSecs.delete(d.dataset.sec);
+}, true);
 
 /* Enter in the species search: pick the first match, or add the typed name */
 document.addEventListener('keydown', e => {
@@ -1093,9 +1212,15 @@ document.addEventListener('change', async e => {
     if(f === 'cont.name') c.name = v.trim() || c.name; else { const x = parseFloat(v.replace(',', '.')); if(isNum(x) && x > 0) c.liters = x; }
     await saveRec('containers', c); render();
   }
+  else if(f.startsWith('look.')){
+    const sp = byId('species', id); const look = {...(sp.look || {})}; const k = f.slice(5);
+    if(k === 'inkOp') look.inkOp = Math.max(.15, Math.min(1, (+v) / 100)); else look[k] = v;
+    await saveRec('species', {...sp, look}); render();
+  }
   else if(f.startsWith('sp.')){
     const s = {...byId('species', id)};
-    if(f === 'sp.name') s.name = v.trim() || s.name; else if(f === 'sp.pattern') s.pattern = v; else if(f === 'sp.common') s.common = el.checked; else s.color = v;
+    if(f === 'sp.name') s.name = v.trim() || s.name;
+    else if(f === 'sp.pattern'){ s.pattern = v; if(v === 'custom'){ s.look = {...(s.look || {})}; if(!/1/.test(s.look.pix || '')) s.look.pix = '1000100000000000001000100000000010001000000000000010001000000000'; openLook.add(s.id); } } else if(f === 'sp.common') s.common = el.checked; else s.color = v;
     await saveRec('species', s); render();
   }
 });
