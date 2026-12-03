@@ -68,6 +68,20 @@ loginctl enable-linger $USER   # keep it running even when you're logged out
 
 To update right away: `systemctl --user restart foragelog`. To see what it's doing: `journalctl --user -u foragelog -e`.
 
+## Desktop widget (KDE Plasma)
+
+The home server works out the best bets itself, using the same calculations as the app's Now tab, and keeps its own weather for your places. A small Plasma widget shows the result: the top best bets, and the conditions at your most-visited places (rain over 14 days, temperature over 7 days, rain forecast for the next 7 days). Out of season it says what comes next. It refreshes every 10 minutes; click 🌐 in it to open the full app.
+
+Install it once (the server must be running from `~/foragelog`):
+
+```bash
+kpackagetool6 -t Plasma/Applet -i ~/foragelog/plasmoid
+```
+
+Then right-click the desktop → **Add Widgets…** → search **Forage Log** → drag it onto the desktop. Right-click it → *Configure* to change the server address or how many bets and places it shows. When the server updates itself it also updates the widget; the new look appears after the next login.
+
+The widget reads `http://localhost:8765/api/widget`, which needs no token from the computer itself; other devices still need the token.
+
 ## How sync works
 
 Each device saves everything locally. Whenever a device can reach the home server (at startup, after each save, and every 2 minutes) it sends its records and gets everyone's back. If the same entry was edited on two devices, the newest edit wins. Deleted items are kept as tombstones so a deletion syncs too. If a device can't reach the server, nothing happens; it just tries again later.

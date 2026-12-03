@@ -4,7 +4,8 @@ name: Build Android APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']   # text-only changes don't need a new app
+    # only changes to the app itself need a new APK (not the server, the desktop widget or the docs)
+    paths-ignore: ['**.md', 'forage_*.py', 'plasmoid/**', 'version.txt']
   workflow_dispatch:
 
 permissions:

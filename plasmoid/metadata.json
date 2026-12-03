@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Id": "io.github.pronsutin.foragelog",
+        "Name": "Forage Log",
+        "Description": "Best mushroom bets and conditions at your places, from your Forage Log",
+        "Icon": "weather-showers-scattered",
+        "Category": "Online Services",
+        "Authors": [ { "Name": "Pronsutin" } ],
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0",
+        "Website": "https://github.com/Pronsutin/Foragelog"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

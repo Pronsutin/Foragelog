@@ -29,6 +29,9 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import forage_predict  # noqa: E402  (predictions for the desktop widget)
+
 COLLECTIONS = ("locations", "containers", "species", "finds")
 MAX_BODY = 50 * 1024 * 1024
 KEEP_BACKUPS = 60
@@ -62,13 +65,40 @@ class Updater(threading.Thread):
                 print(f"[update] {self.status}", flush=True)
             time.sleep(UPDATE_EVERY)
 
+    def _code_hash(self):
+        h = hashlib.sha256()
+        for name in ("forage_sync.py", "forage_predict.py"):
+            f = self.root / name
+            h.update(f.read_bytes() if f.exists() else b"-")
+        return h.hexdigest()
+
+    @staticmethod
+    def _hash_dir(folder):
+        h = hashlib.sha256()
+        if folder.exists():
+            for f in sorted(folder.rglob("*")):
+                if f.is_file():
+                    h.update(str(f.relative_to(folder)).encode()); h.update(f.read_bytes())
+        return h.hexdigest()
+
+    def _upgrade_widget(self):
+        # if the desktop widget is installed, install the new version over it (it shows after the next login)
+        try:
+            r = subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-u", str(self.root / "plasmoid")],
+                               capture_output=True, text=True, timeout=60)
+            if r.returncode == 0:
+                print("[update] desktop widget updated - it shows after the next login", flush=True)
+        except (OSError, subprocess.SubprocessError):
+            pass  # not KDE, or the widget isn't installed
+
     def _fetch(self, url, timeout=60):
         with urllib.request.urlopen(url, timeout=timeout) as r:
             return r.read()
 
     def check(self):
         me = self.root / "forage_sync.py"
-        before = hashlib.sha256(me.read_bytes()).hexdigest()
+        before = self._code_hash()
+        widget_before = self._hash_dir(self.root / "plasmoid")
         local = read_version(self.root)
         if (self.root / ".git").exists():
             r = subprocess.run(["git", "-C", str(self.root), "pull", "--ff-only", "-q"], capture_output=True, text=True, timeout=180)
@@ -84,7 +114,7 @@ class Updater(threading.Thread):
                     rel = name.split("/", 1)[1] if "/" in name else ""
                     if not rel or name.endswith("/"):
                         continue
-                    if not (rel.startswith("app/") or rel in ("forage_sync.py", "version.txt", "README.md")):
+                    if not (rel.startswith("app/") or rel.startswith("plasmoid/") or rel in ("forage_sync.py", "forage_predict.py", "version.txt", "README.md")):
                         continue
                     dest = self.root / rel
                     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +126,9 @@ class Updater(threading.Thread):
         self.status = f"up to date (version {new or '?'}, checked {time.strftime('%d.%m.%Y %H:%M')})"
         if new != local:
             print(f"[update] updated {local or '?'} -> {new}", flush=True)
-        if hashlib.sha256(me.read_bytes()).hexdigest() != before:
+        if self._hash_dir(self.root / "plasmoid") != widget_before:
+            self._upgrade_widget()
+        if self._code_hash() != before:
             print("[update] server code changed - restarting", flush=True)
             os.execv(sys.executable, [sys.executable, str(me)] + sys.argv[1:])
 
@@ -129,6 +161,10 @@ class Store:
                 self._save()
             return {c: list(self.data[c].values()) for c in COLLECTIONS}, changed
 
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {c: list(self.data[c].values()) for c in COLLECTIONS}
+
     def _save(self):
         # daily backup of the previous state, then atomic write
         if self.path.exists():
@@ -148,6 +184,11 @@ class Handler(SimpleHTTPRequestHandler):
     token: str = ""
     version: str = ""
     updater = None
+    weather = None
+    _widget_cache = (0, None, None)
+
+    def _is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -174,6 +215,23 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.split("?")[0] == "/api/ping":
             return self._json(200, {"app": "foragelog", "ok": True, "tokenRequired": bool(self.token), "version": self.version,
                                     "update": self.updater.status if self.updater else "automatic updates are off"})
+        if self.path.split("?")[0] == "/api/widget":
+            # the desktop widget on this computer needs no token; other devices do
+            if self.token and not self._is_local() and self.headers.get("X-Forage-Token", "") != self.token:
+                return self._json(401, {"error": "bad token"})
+            from urllib.parse import parse_qs, urlparse
+            qs = parse_qs(urlparse(self.path).query)
+            n_bets = max(1, min(10, int((qs.get("bets") or ["3"])[0])))
+            n_places = max(1, min(10, int((qs.get("places") or ["3"])[0])))
+            key = (n_bets, n_places)
+            t, k, cached = Handler._widget_cache
+            if cached is None or k != key or time.time() - t > 60:
+                try:
+                    cached = forage_predict.widget_summary(self.store.snapshot(), self.weather, n_bets, n_places)
+                except Exception as e:
+                    return self._json(500, {"error": f"could not work out the summary: {e}"})
+                Handler._widget_cache = (time.time(), key, cached)
+            return self._json(200, cached)
         return super().do_GET()
 
     def do_POST(self):
@@ -190,12 +248,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(400, {"error": "bad json"})
         records, changed = self.store.merge(payload.get("records"))
         if changed:
+            Handler._widget_cache = (0, None, None)
+        if changed:
             self.log_message("sync from %s: %d record(s) updated", payload.get("device") or "?", changed)
         return self._json(200, {"records": records, "changed": changed, "version": self.version,
                                 "update": self.updater.status if self.updater else "automatic updates are off"})
 
     def log_message(self, fmt, *args):
-        if "/api/sync" in (args[0] if args else "") and " 200 " in " ".join(map(str, args)):
+        line = " ".join(map(str, args))
+        if ("/api/sync" in line or "/api/widget" in line) and " 200 " in line:
             return  # keep the log quiet for routine syncs
         super().log_message(fmt, *args)
 
@@ -210,11 +271,15 @@ def main():
     ap.add_argument("--app", type=Path, default=here / "app", help="folder with index.html")
     ap.add_argument("--token", default=os.environ.get("FORAGE_TOKEN", ""), help="shared secret the apps must send")
     ap.add_argument("--no-update", action="store_true", help="don't check GitHub for new versions")
+    ap.add_argument("--no-weather", action="store_true", help="don't fetch weather (the desktop widget then shows no conditions)")
     a = ap.parse_args()
 
     Handler.store = Store(a.data)
     Handler.token = a.token
     Handler.version = read_version(here)
+    Handler.weather = forage_predict.Weather(a.data, Handler.store.snapshot)
+    if not a.no_weather:
+        Handler.weather.keep_fresh()
     if not a.no_update:
         Handler.updater = Updater(here)
         Handler.updater.start()
