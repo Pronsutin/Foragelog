@@ -82,6 +82,16 @@ Then right-click the desktop → **Add Widgets…** → search **Forage Log** �
 
 The widget reads `http://localhost:8765/api/widget`, which needs no token from the computer itself; other devices still need the token.
 
+## Phone widget (Android)
+
+A slim home-screen widget, 3×1 and resizable: long-press the home screen → **Widgets** → **Forage Log**.
+
+- **In season** it shows only the best bet: colour dot, species · place, and a short line such as `rain 42 mm ✓ · 15.2 °C ✓ · found 6/9`.
+- **Out of season** it fades slowly through *Next up* and what your log says about each species (season, usual rain and temperature).
+- Tap it to open the app.
+
+The app refreshes the widget whenever you use it, anywhere. On home Wi-Fi the widget also fetches a fresh summary from the home server about once an hour (using the server address and token from Setup).
+
 ## How sync works
 
 Each device saves everything locally. Whenever a device can reach the home server (at startup, after each save, and every 2 minutes) it sends its records and gets everyone's back. If the same entry was edited on two devices, the newest edit wins. Deleted items are kept as tombstones so a deletion syncs too. If a device can't reach the server, nothing happens; it just tries again later.

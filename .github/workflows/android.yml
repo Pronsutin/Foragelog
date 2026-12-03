@@ -66,7 +66,8 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon 2>&1 | tee ../gradle.log
+          test "${PIPESTATUS[0]}" -eq 0
           cp app/build/outputs/apk/debug/app-debug.apk "../ForageLog-$VER.apk"
 
       - name: Check the APK is signed with our key
@@ -77,6 +78,20 @@ jobs:
           got=$("$signer" verify --print-certs "ForageLog-$VER.apk" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: *//')
           echo "expected $want"; echo "got      $got"
           test -n "$want" && test "$want" = "$got"
+
+      - name: Save the error log if the build failed
+        if: failure()
+        run: |
+          # readable without logging in: branch "build-log" holds the end of the failed build's output
+          tail -n 300 gradle.log > /tmp/build-log.txt 2>/dev/null || echo "no gradle log" > /tmp/build-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rq --cached . || true
+          cp /tmp/build-log.txt build-log.txt
+          git add build-log.txt
+          git commit -qm "Build log of run ${{ github.run_number }}"
+          git push -f origin build-log
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

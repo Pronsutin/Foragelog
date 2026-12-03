@@ -16,6 +16,17 @@ grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application andro
 # every build gets a higher version so it installs over the previous one
 sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"${VER}\"/" "$GRADLE"
 
+# home-screen widget: Java code, layouts, and its entry in the manifest
+JAVA=android/app/src/main/java/io/github/pronsutin/foragelog
+mkdir -p "$JAVA"
+cp build/android-widget/java/*.java "$JAVA/"
+for d in layout xml drawable values; do
+  mkdir -p "$RES/$d"
+  cp build/android-widget/res/$d/*.xml "$RES/$d/"
+done
+grep -q ForageWidgetProvider "$MAN" || sed -i 's#</application>#    <receiver android:name=".ForageWidgetProvider" android:exported="false">\n            <intent-filter>\n                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />\n            </intent-filter>\n            <meta-data android:name="android.appwidget.provider" android:resource="@xml/forage_widget_info" />\n        </receiver>\n    </application>#' "$MAN"
+grep -q ForageWidgetProvider "$MAN"
+
 # sign every build with the key saved in the repo (build/forage.keystore, decoded by the workflow),
 # so new versions install over old ones
 cat >> "$GRADLE" <<'GRADLE_EOF'

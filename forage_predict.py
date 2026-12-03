@@ -29,7 +29,7 @@ def doy(s):
 
 
 def doy_label(n):
-    t = dt.date(2023, 1, 1) + dt.timedelta(days=round(n) - 1)
+    t = dt.date(2023, 1, 1) + dt.timedelta(days=math.floor(n + 0.5) - 1)
     return f"{t.day}.{t.month}."
 
 
@@ -352,6 +352,11 @@ class Model:
 
 
 # ---------------------------------------------------------------- what the widget shows
+def jround(x):
+    """Round like JavaScript's Math.round (2.5 -> 3), so the server and the app show the same numbers."""
+    return math.floor(x + 0.5)
+
+
 def widget_summary(records, weather, n_bets=3, n_places=3):
     m = Model(records, weather)
     today = dt.date.today().isoformat()
@@ -360,12 +365,18 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
         s, pr = m.sp_by_id.get(b["sid"], {}), b["pr"]
         why = [f"season {doy_label(pr['season']['p10'])}–{doy_label(pr['season']['p90'])}"]
         if b["ft"] and pr["rain"] and pr["rain"]["n"] >= 3:
-            why.append(f"rain {round(b['ft']['rain'])} mm (usual {round(pr['rain']['p25'])}–{round(pr['rain']['p75'])})")
+            why.append(f"rain {jround(b['ft']['rain'])} mm (usual {jround(pr['rain']['p25'])}–{jround(pr['rain']['p75'])})")
         if b["ft"] and pr["temp"] and pr["temp"]["n"] >= 3:
             why.append(f"{b['ft']['temp']:.1f} °C (usual {pr['temp']['p25']:.1f}–{pr['temp']['p75']:.1f})")
         why.append(f"found here {b['hits']}/{b['trips']} trips" if b["trips"] else "no trips here yet")
+        mark = lambda ok: "✓" if ok is True else "~" if ok == "near" else "✗" if ok is False else ""
+        short = []
+        if b["ft"]:
+            short += [f"rain {jround(b['ft']['rain'])} mm {mark(b['rok'])}".strip(), f"{b['ft']['temp']:.1f} °C {mark(b['tok'])}".strip()]
+        short.append(f"found {b['hits']}/{b['trips']}" if b["trips"] else "new place")
         bets.append({"species": s.get("name", "?"), "color": s.get("color") or "#888888", "place": b["loc"].get("name", "?"),
-                     "score": round(min(1, b["score"]), 3), "rainOk": b["rok"], "tempOk": b["tok"], "why": " · ".join(why)})
+                     "score": round(min(1, b["score"]), 3), "rainOk": b["rok"], "tempOk": b["tok"], "why": " · ".join(why),
+                     "short": " · ".join(short)})
 
     # most-visited places that have coordinates
     trips = {}
@@ -378,9 +389,9 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
         ft = m.features(L["id"], today)
         fr = m.forecast_rain(L["id"], today, 7)
         places.append({"name": L.get("name", "?"), "trips": trips.get(L["id"], 0),
-                       "rain14": None if not ft else round(ft["rain"]),
-                       "temp7": None if not ft else round(ft["temp"], 1),
-                       "rainNext7": None if fr is None else round(fr)})
+                       "rain14": None if not ft else jround(ft["rain"]),
+                       "temp7": None if not ft else jround(ft["temp"] * 10) / 10,
+                       "rainNext7": None if fr is None else jround(fr)})
 
     # nothing in season: say what comes next (around the most-visited place)
     next_up = None
@@ -399,5 +410,18 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
             next_up = {"species": s.get("name", "?"), "color": s.get("color") or "#888888", "from": doy_label(best[2]),
                        "inDays": best[0]}
 
+    # "what your log says" around the most-visited place (the phone widget cycles through these off-season)
+    prof = []
+    if top:
+        P = m.profiles(top[0]["id"])
+        for sid, pr in sorted(((k, v) for k, v in P.items() if v["near"]), key=lambda kv: kv[1]["season"]["p50"])[:12]:
+            s = m.sp_by_id.get(sid, {})
+            prof.append({"species": s.get("name", "?"), "color": s.get("color") or "#888888",
+                         "season": f"{doy_label(pr['season']['p10'])}–{doy_label(pr['season']['p90'])}",
+                         "rain": f"{jround(pr['rain']['p25'])}–{jround(pr['rain']['p75'])} mm" if pr["rain"] and pr["rain"]["n"] >= 3 else "",
+                         "temp": f"{pr['temp']['p25']:.1f}–{pr['temp']['p75']:.1f} °C" if pr["temp"] and pr["temp"]["n"] >= 3 else "",
+                         "n": pr["near"]})
+
     return {"date": today, "updated": time.strftime("%d.%m.%Y %H:%M"), "bets": bets, "places": places,
-            "nextUp": next_up, "weather": weather.status}
+            "nextUp": next_up, "profiles": prof, "around": top[0].get("name", "") if top else "",
+            "weather": weather.status, "source": "server"}

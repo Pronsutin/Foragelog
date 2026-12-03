@@ -407,6 +407,7 @@ async function refreshWeather(force=false){
     }
   }
   wxBusy = false;
+  pushWidget();
   wxStatus = failed.length ? `Weather failed for ${failed.join(', ')} – see Setup for the reason. Retrying hourly.` : 'Weather up to date.';
   paintWx();
   if(['now','history','setup'].includes(tab) || (tab === 'log' && !document.activeElement?.matches('input,textarea'))) render();
@@ -474,6 +475,66 @@ function bandScore(v, q){
   const span = Math.max(1, q.p90 - q.p10), dist = v < q.p10 ? q.p10 - v : v - q.p90;
   return {s: Math.max(.05, .5 - .5 * dist / span), ok: false};
 }
+/* best bets for a date: every (place, species) pair scored; the same in forage_predict.py */
+function computeBets(date, Pof){
+  Pof = Pof || (() => { const c = {}; return id => c[id] || (c[id] = profiles(id)); })();
+  const finds = live('finds'), d = doy(date), bets = [];
+  for(const L of live('locations').filter(hasCoords)){
+    const ft = features(L.id, date);
+    const trips = finds.filter(f => f.locationId === L.id);
+    for(const [sid, pr] of Object.entries(Pof(L.id))){
+      if(pr.n < 3) continue;
+      const ss = seasonScore(d, pr.season);
+      if(ss <= 0) continue;
+      const rb = bandScore(ft && ft.rain, pr.rain), tb = bandScore(ft && ft.temp, pr.temp);
+      const hits = trips.filter(f => hasSpecies(f, sid)).length;
+      const rate = trips.length ? (hits + .3) / (trips.length + 1) : .25;
+      const score = ss * (.5 * rb.s + .5 * tb.s) * (.35 + .65 * Math.min(1, rate * 1.6));
+      bets.push({L, sid, pr, ft, rb, tb, hits, trips: trips.length, score});
+    }
+  }
+  return bets.sort((a, b) => b.score - a.score);
+}
+/* what the phone's home-screen widget shows (same shape as the server's /api/widget) */
+const okMark = ok => ok === true ? '✓' : ok === 'near' ? '~' : ok === false ? '✗' : '';
+function widgetSummary(){
+  const tdy = today(), Pc = {}, Pof = id => Pc[id] || (Pc[id] = profiles(id));
+  const bets = computeBets(tdy, Pof).filter(b => b.score > .12).slice(0, 1).map(b => {
+    const short = [];
+    if(b.ft) short.push(`rain ${Math.round(b.ft.rain)} mm ${okMark(b.rb.ok)}`.trim(), `${b.ft.temp.toFixed(1)} °C ${okMark(b.tb.ok)}`.trim());
+    short.push(b.trips ? `found ${b.hits}/${b.trips}` : 'new place');
+    return {species: spName(b.sid), color: spColor(b.sid), place: b.L.name, score: Math.round(Math.min(1, b.score) * 1000) / 1000, short: short.join(' · ')};
+  });
+  const trips = {}; for(const f of live('finds')) trips[f.locationId] = (trips[f.locationId] || 0) + 1;
+  const top = live('locations').filter(L => hasCoords(L) && L.id !== OTHER_LOC).sort((a, b) => (trips[b.id] || 0) - (trips[a.id] || 0) || a.name.localeCompare(b.name))[0];
+  let nextUp = null; const prof = [];
+  if(top){
+    const P = Pof(top.id), d = doy(tdy);
+    if(!bets.length){
+      let best = null;
+      for(const [sid, pr] of Object.entries(P)){ if(pr.n < 3) continue; const wait = ((pr.season.p10 - d) % 366 + 366) % 366; if(!best || wait < best[0]) best = [wait, sid, pr.season.p10]; }
+      if(best) nextUp = {species: spName(best[1]), color: spColor(best[1]), from: doyLabel(best[2]), inDays: Math.round(best[0])};
+    }
+    for(const [sid, pr] of Object.entries(P).filter(([, pr]) => pr.near).sort((a, b) => a[1].season.p50 - b[1].season.p50).slice(0, 12)){
+      prof.push({species: spName(sid), color: spColor(sid), season: `${doyLabel(pr.season.p10)}–${doyLabel(pr.season.p90)}`,
+        rain: pr.rain && pr.rain.n >= 3 ? `${Math.round(pr.rain.p25)}–${Math.round(pr.rain.p75)} mm` : '',
+        temp: pr.temp && pr.temp.n >= 3 ? `${pr.temp.p25.toFixed(1)}–${pr.temp.p75.toFixed(1)} °C` : '', n: pr.near});
+    }
+  }
+  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, around: top ? top.name : '', source: 'phone'};
+}
+let widgetTimer = null;
+function pushWidget(){   // Android app only: hand the summary to the home-screen widget
+  if(!NATIVE) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(async () => {
+    try{
+      const C = window.Capacitor, W = (C.Plugins && C.Plugins.ForageWidget) || (C.registerPlugin && C.registerPlugin('ForageWidget'));
+      if(W) await W.update({summary: JSON.stringify(widgetSummary()), server: syncBase(), token: M.syncToken || ''});
+    }catch(e){ console.warn('widget', e); }
+  }, 2500);
+}
+
 function seasonScore(d, s){
   if(d >= s.p10 && d <= s.p90) return 1;
   if(d >= s.min && d <= s.max) return .7;
@@ -516,7 +577,7 @@ async function sync(manual){
     await setMeta('lastSync', Date.now());
     syncState = {st:'ok', msg:'synced ' + fmtStamp(Date.now()).slice(11)};
     if(manual) toast(n ? `Synced – ${n} update(s) received` : 'Synced ✓');
-    if(n){ if(tab !== 'log') render(); refreshWeather(); }
+    if(n){ if(tab !== 'log') render(); refreshWeather(); pushWidget(); }
   }catch(e){
     syncState = {st:'err', msg: M.lastSync ? 'away from home' : 'not synced'};
     if(manual) toast('Sync failed: ' + (e.name === 'AbortError' ? 'server not reachable' : e.message));
@@ -841,24 +902,7 @@ function viewNow(){
     <div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
   if(!locs.length) return h + `<div class="card empty">Add locations with coordinates in Setup and the weather is collected automatically.</div>`;
 
-  const finds = live('finds');
-  const d = doy(nowDate);
-  const bets = [];
-  for(const L of locs.filter(hasCoords)){
-    const ft = features(L.id, nowDate);
-    const trips = finds.filter(f => f.locationId === L.id);
-    for(const [sid, pr] of Object.entries(Pof(L.id))){
-      if(pr.n < 3) continue;
-      const ss = seasonScore(d, pr.season);
-      if(ss <= 0) continue;
-      const rb = bandScore(ft && ft.rain, pr.rain), tb = bandScore(ft && ft.temp, pr.temp);
-      const hits = trips.filter(f => hasSpecies(f, sid)).length;
-      const rate = trips.length ? (hits + .3) / (trips.length + 1) : .25;
-      const score = ss * (.5 * rb.s + .5 * tb.s) * (.35 + .65 * Math.min(1, rate * 1.6));
-      bets.push({L, sid, pr, ft, rb, tb, hits, trips: trips.length, score});
-    }
-  }
-  bets.sort((a, b) => b.score - a.score);
+  const bets = computeBets(nowDate, Pof);
   const cls = ok => ok === 'near' ? 'near' : ok ? 'ok' : 'no';
   h += `<div class="card"><h3>Best bets ${nowDate === tdy ? 'today' : 'on ' + fmtDate(nowDate)}</h3>`;
   const top = bets.filter(b => b.score > .12).slice(0, 10);
@@ -1356,6 +1400,7 @@ async function saveFind(empty){
   if(!draft.id) await setMeta('kit', draft.loads.map(L => L.c));
   const wasEdit = !!draft.id;
   draft = newDraft(); keepDraft(); render(); window.scrollTo(0, 0);
+  pushWidget();
   toast(wasEdit ? 'Updated ✓' : empty ? 'Logged – empty trips teach the predictions too' : 'Saved ✓');
   refreshWeather();
 }
@@ -1464,7 +1509,8 @@ function toCsv(){
   refreshWeather();
   setInterval(() => { if(document.visibilityState === 'visible') sync(false); }, 120000);
   setInterval(() => refreshWeather(), 3600000);
-  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ sync(false); refreshWeather(); } });
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ sync(false); refreshWeather(); } else pushWidget(); });
+  pushWidget();
   window.addEventListener('online', () => { sync(false); refreshWeather(); });
 })();
 </script>
