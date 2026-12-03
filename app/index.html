@@ -88,6 +88,9 @@ input[type=checkbox]{width:22px;height:22px;padding:0;accent-color:var(--acc);fl
 .datepick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
 .lookrow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-top:8px}
 .lookrow .patpick{flex:1 1 100%;order:5}
+.nudge{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);flex:1 1 100%;order:4}
+.nudge input[type=range]{width:auto;flex:1;height:28px;margin:0}
+.lp .nudge{flex:1 1 100%}
 .lookprev{display:flex;align-items:center;gap:6px;flex:none}
 .lookprev .pd{width:26px;height:26px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}
 .lookprev .pb{width:34px;height:12px;border-radius:6px}
@@ -180,6 +183,7 @@ const r1 = v => Math.round(v*10)/10;
 function quant(arr, q){ const a = [...arr].sort((x,y)=>x-y); if(!a.length) return null; const p = (a.length-1)*q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi]-a[lo])*(p-lo); }
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 2400); }
 const BUILD = 0;  // set by the Android build; 0 = web version
+const VERSION = '';  // e.g. '5.1', set by the Android build from version.txt
 const REPO = 'Pronsutin/Foragelog';
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 async function download(name, text, type='application/json'){
@@ -605,6 +609,18 @@ const spPattern = id => { const s = byId('species', id) || {}; return s.pattern 
 function rgbOf(hex){ const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if(!m) return [136,136,136]; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
 const hexOf = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
 const mixHex = (a, b, t=.5) => { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)); };
+function toHsl(hex){ let [r, g, b] = rgbOf(hex).map(v => v / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, s = 0; const l = (mx + mn) / 2;
+  if(mx !== mn){ const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  return [h, s, l]; }
+function fromHsl(h, s, l){ const f = (p, q, t) => { if(t < 0) t += 1; if(t > 1) t -= 1; return t < 1/6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2/3 ? p + (q - p) * (2/3 - t) * 6 : p; };
+  if(!s) return hexOf([l * 255, l * 255, l * 255]); const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  return hexOf([f(p, q, h + 1/3), f(p, q, h), f(p, q, h - 1/3)].map(v => v * 255)); }
+/* nudge a colour: amt -50…+50; kind 'light' (darker/lighter) or 'vivid' (duller/brighter) */
+function nudge(hex, kind, amt){ const [h, s, l] = toHsl(hex); const t = amt / 100;
+  return kind === 'light' ? fromHsl(h, s, Math.max(0, Math.min(1, l + t * .6))) : fromHsl(h, Math.max(0, Math.min(1, s + t * 1.2)), l); }
+function nudgeHTML(id, field, kind, left, right){
+  return `<div class="nudge"><span>${left}</span><input type="range" min="-50" max="50" step="1" value="0" data-field="nudge" data-id="${id}" data-k="${field}" data-n="${kind}"><span>${right}</span></div>`;
+}
 const lumOf = hex => { const [r, g, b] = rgbOf(hex); return 0.299*r + 0.587*g + 0.114*b; };
 /* species "look": everything beyond colour + pattern is optional (the 🎨 More panel).
    look = {grad: 'glow'|'ring', c2, size: .7|1|1.5, rot: 0|90, ink: '#hex'|null, inkOp: 0.15–1, pix: '0101…' (8×8 hand-drawn pattern)}
@@ -695,23 +711,26 @@ function jarInnerHTML(L){
   return h + `<span class="full"></span><span class="pct">${bottom ? bottom + '%' : ''}</span>`;
 }
 /* ---- update check (Android app): looks at the newest GitHub release once a day ---- */
-let update = null;   // {build, url}
+let update = null;   // {ver, url}
+const myVersion = () => VERSION || String(BUILD);
+const verParts = t => (String(t || '').match(/\d+/g) || []).map(Number);
+function newerVer(a, b){ const x = verParts(a), y = verParts(b); for(let i = 0; i < Math.max(x.length, y.length); i++){ const d = (x[i] || 0) - (y[i] || 0); if(d) return d > 0; } return false; }
 async function checkUpdate(force){
   if(!NATIVE || !BUILD || !navigator.onLine) return;
-  if(!force && M.updAt && Date.now() - M.updAt < 20 * 3600e3){ update = M.upd && M.upd.build > BUILD ? M.upd : null; return; }
+  if(!force && M.updAt && Date.now() - M.updAt < 20 * 3600e3){ update = M.upd && M.upd.ver && newerVer(M.upd.ver, myVersion()) ? M.upd : null; return; }
   try{
     const js = await getJSON(`https://api.github.com/repos/${REPO}/releases/latest`, 15000);
-    const n = parseInt(String(js.tag_name || '').replace(/\D+/g, ''), 10);
+    const ver = String(js.tag_name || '').replace(/^v|^build-/i, '');
     const asset = (js.assets || []).find(a => /\.apk$/i.test(a.name));
-    const u = isNum(n) && asset ? {build: n, url: asset.browser_download_url, page: js.html_url} : null;
+    const u = ver && asset ? {ver, url: asset.browser_download_url, page: js.html_url} : null;
     await setMeta('upd', u); await setMeta('updAt', Date.now());
-    update = u && u.build > BUILD ? u : null;
-    if(force) toast(update ? `Build ${update.build} is available` : 'You have the newest version');
+    update = u && newerVer(u.ver, myVersion()) ? u : null;
+    if(force) toast(update ? `Version ${update.ver} is available` : 'You have the newest version');
     if(update) render();
   }catch(e){ if(force) toast('Could not check for updates: ' + e.message); }
 }
 function updateBanner(){
-  return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 New version available (build ${update.build})</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
+  return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 New version available (${update.ver})</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
 }
 
 function viewLog(){
@@ -936,6 +955,7 @@ function lookRowHTML(s){
     <span class="lookprev"><span class="pd" style="${spBg(s.id)}"></span><span class="pb" style="${spBg(s.id)}"></span></span>
     <label class="pick" title="Change colour"><input type="color" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><span>Colour</span></label>
     <label class="pick patpick" title="Change pattern"><span class="pframe" style="${patSample(pat, look)}"></span><select data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === pat ? 'selected' : ''}>${P.name}</option>`).join('')}<option value="custom" ${pat === 'custom' ? 'selected' : ''}>Draw your own…</option></select></label>
+    ${nudgeHTML(s.id, 'color', 'light', 'Darker', 'Lighter')}
     <span class="grow"></span><button class="btn small ${open ? 'primary' : 'ghost'}" data-act="lookMore" data-id="${s.id}" title="more options">🎨 More${fancy && !open ? ' •' : ''}</button></div>`;
   if(open) h += lookPanelHTML(s);
   return h;
@@ -947,13 +967,14 @@ function lookPanelHTML(s){
   const look = s.look || {}, id = s.id, pat = spPattern(id), bg = spBg(id);
   let h = `<div class="lookpanel">
     <div class="lookdemo"><span class="d1" style="${bg}"></span><span class="d2" style="${bg}"></span><span class="d3" style="${bg}"></span><span class="small muted">how it looks as a dot, a bar and a jar</span></div>
+    <div class="lp"><span class="lpl">Colour</span>${nudgeHTML(id, 'color', 'vivid', 'Duller', 'Brighter').replace('class="nudge"', 'class="nudge" style="margin-left:0;flex:1"')}</div>
     <div class="lp"><span class="lpl">Shading</span>${segHTML(id, 'grad', look.grad || 'none', [['none','None'],['glow','Glow'],['ring','Edge']])}
-      ${look.grad === 'glow' || look.grad === 'ring' ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.c2" data-id="${id}" value="${look.c2 || s.color || '#888888'}"><span>${look.grad === 'glow' ? 'Centre' : 'Edge'}</span></label>` : ''}</div>`;
+      ${look.grad === 'glow' || look.grad === 'ring' ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.c2" data-id="${id}" value="${look.c2 || s.color || '#888888'}"><span>${look.grad === 'glow' ? 'Centre' : 'Edge'}</span></label>${nudgeHTML(id, 'c2', 'light', 'Darker', 'Lighter')}` : ''}</div>`;
   if(pat !== 'none'){
     h += `<div class="lp"><span class="lpl">Pattern size</span>${segHTML(id, 'size', look.size || 1, [[.7,'Small'],[1,'Normal'],[1.5,'Large']])}</div>
     <div class="lp"><span class="lpl">Direction</span>${segHTML(id, 'rot', look.rot || 0, [[0,'Normal'],[90,'Turned']])}</div>
     <div class="lp"><span class="lpl">Pattern colour</span>${segHTML(id, 'inkMode', look.ink ? 'custom' : 'auto', [['auto','Auto'],['custom','Own']])}
-      ${look.ink ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.ink" data-id="${id}" value="${look.ink}"><span>Marks</span></label>` : ''}</div>
+      ${look.ink ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.ink" data-id="${id}" value="${look.ink}"><span>Marks</span></label>${nudgeHTML(id, 'ink', 'light', 'Darker', 'Lighter')}` : ''}</div>
     <div class="lp"><span class="lpl">Strength</span><input type="range" min="15" max="100" step="5" value="${Math.round((look.inkOp ?? .5) * 100)}" data-field="look.inkOp" data-id="${id}" style="width:60%"></div>`;
   }
   if(pat === 'custom'){
@@ -969,7 +990,7 @@ function secOpen(key, title, info){
   return `<details class="card sec" data-sec="${key}" ${openSecs.has(key) ? 'open' : ''}><summary><h3>${title}</h3><span class="muted small">${info} <span class="chev">▸</span></span></summary><div style="margin-top:12px"></div>`;
 }
 function viewSetup(){
-  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Build ${BUILD}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>` : '');
+  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Version ${myVersion()}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>` : '');
   h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
   const lcnt = locUse();
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
@@ -1128,6 +1149,14 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const el = e.target, f = el.dataset.field;
   if(f === 'draftNote'){ draft.note = el.value; keepDraft(); }
+  else if(f === 'nudge'){
+    const sp = byId('species', el.dataset.id); if(!sp) return;
+    const field = el.dataset.k, base = field === 'color' ? (sp.color || '#888888') : ((sp.look || {})[field] || sp.color || '#888888');
+    const hex = nudge(base, el.dataset.n, +el.value);
+    const row = el.closest('.locrow');
+    if(field === 'color' && row) row.querySelectorAll('.lookprev span, .lookdemo span[class^=d]').forEach(x => x.style.backgroundColor = hex);
+    const sw = row && row.querySelector(`input[type=color][data-field="${field === 'color' ? 'sp.color' : 'look.' + field}"]`); if(sw) sw.value = hex;
+  }
   else if(f === 'locq'){ locSearch.q = el.value; const r = document.getElementById('locres'); if(r) r.innerHTML = locResultsHTML(); }
   else if(f === 'locFilter'){ const q = fold(el.value.trim()); document.querySelectorAll('[data-locname]').forEach(row => { row.style.display = !q || row.dataset.locname.includes(q) ? '' : 'none'; }); }
   else if(f === 'spq'){ spSearch.q = el.value; const r = document.getElementById('spres'); if(r) r.innerHTML = spResultsHTML(); }
@@ -1211,6 +1240,13 @@ document.addEventListener('change', async e => {
     const c = {...byId('containers', id)};
     if(f === 'cont.name') c.name = v.trim() || c.name; else { const x = parseFloat(v.replace(',', '.')); if(isNum(x) && x > 0) c.liters = x; }
     await saveRec('containers', c); render();
+  }
+  else if(f === 'nudge'){
+    const sp = byId('species', id); if(!sp || +v === 0) return;
+    const field = el.dataset.k;
+    if(field === 'color') await saveRec('species', {...sp, color: nudge(sp.color || '#888888', el.dataset.n, +v)});
+    else { const look = {...(sp.look || {})}; look[field] = nudge(look[field] || sp.color || '#888888', el.dataset.n, +v); await saveRec('species', {...sp, look}); }
+    render();   // the slider comes back at 0, ready for the next nudge
   }
   else if(f.startsWith('look.')){
     const sp = byId('species', id); const look = {...(sp.look || {})}; const k = f.slice(5);

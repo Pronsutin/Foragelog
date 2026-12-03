@@ -4,6 +4,7 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']   # text-only changes don't need a new app
   workflow_dispatch:
 
 permissions:
@@ -23,6 +24,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - name: Read version
+        run: |
+          # version.txt holds the version, e.g. 5.1 (small change) or 6 (big change)
+          VER=$(tr -d ' \r\n' < version.txt)
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VER" >/dev/null; then
+            echo "::error::Version $VER has already been released - raise the number in version.txt"; exit 1
+          fi
 
       - name: Install tools
         run: |
@@ -48,7 +58,7 @@ jobs:
       - name: Create Android project
         run: |
           npx cap add android
-          bash build/prepare-android.sh "${{ github.run_number }}"
+          bash build/prepare-android.sh "${{ github.run_number }}" "$VER"
           npx cap sync android
 
       - name: Build APK
@@ -56,21 +66,21 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "../ForageLog-${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "../ForageLog-$VER.apk"
 
       - name: Check the APK is signed with our key
         run: |
           # an APK signed with another key cannot be installed as an update, so refuse to publish one
           want=$(keytool -list -v -keystore build/forage.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256: *//; s/://g' | tr 'A-F' 'a-f')
           signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          got=$("$signer" verify --print-certs "ForageLog-${{ github.run_number }}.apk" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: *//')
+          got=$("$signer" verify --print-certs "ForageLog-$VER.apk" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: *//')
           echo "expected $want"; echo "got      $got"
           test -n "$want" && test "$want" = "$got"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Forage Log build ${{ github.run_number }}
-          body: Install ForageLog-${{ github.run_number }}.apk on your phone.
-          files: ForageLog-${{ github.run_number }}.apk
+          tag_name: v${{ env.VER }}
+          name: Forage Log ${{ env.VER }}
+          body: Install ForageLog-${{ env.VER }}.apk on your phone. It installs over the previous version and keeps your data.
+          files: ForageLog-${{ env.VER }}.apk

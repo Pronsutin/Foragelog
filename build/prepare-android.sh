@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Adjusts the generated Android project: permissions, version number, icons.
-# Usage: build/prepare-android.sh <build-number>
+# Usage: build/prepare-android.sh <build-number> <version, e.g. 5.1>
 set -euo pipefail
 RUN="${1:-1}"
+VER="${2:-0.$RUN}"
 MAN=android/app/src/main/AndroidManifest.xml
 GRADLE=android/app/build.gradle
 RES=android/app/src/main/res
@@ -13,7 +14,7 @@ grep -q ACCESS_FINE_LOCATION "$MAN" || sed -i 's#</manifest>#    <uses-permissio
 grep -q usesCleartextTraffic "$MAN" || sed -i 's#<application#<application android:usesCleartextTraffic="true"#' "$MAN"
 
 # every build gets a higher version so it installs over the previous one
-sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"0.1.${RUN}\"/" "$GRADLE"
+sed -i -E "s/versionCode [0-9]+/versionCode ${RUN}/; s/versionName \"[^\"]*\"/versionName \"${VER}\"/" "$GRADLE"
 
 # sign every build with the key saved in the repo (build/forage.keystore, decoded by the workflow),
 # so new versions install over old ones
@@ -36,7 +37,8 @@ android {
 GRADLE_EOF
 
 # tell the app which build it is, so it can notice newer releases
-sed -i "s/^const BUILD = 0;/const BUILD = ${RUN};/" app/index.html
+sed -i "s/^const BUILD = 0;/const BUILD = ${RUN};/; s/^const VERSION = '';/const VERSION = '${VER}';/" app/index.html
+grep -q "^const VERSION = '${VER}';" app/index.html
 grep -q "^const BUILD = ${RUN};" app/index.html
 
 # app icon, drawn from the SVG files (needs rsvg-convert)

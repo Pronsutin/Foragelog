@@ -82,7 +82,7 @@ Use Setup → Import old logbook (CSV), with columns `date,location,species,lite
 
 ## Android app
 
-GitHub builds the app automatically whenever the code changes (see `.github/workflows/android.yml`). Each build appears under **Releases** in the repository as `ForageLog-<number>.apk`.
+GitHub builds the app automatically whenever the code changes (see `.github/workflows/android.yml`). Each build appears under **Releases** as `ForageLog-<version>.apk`. The version comes from `version.txt`: small changes raise the second number (5.1 → 5.2), bigger ones the first (5.2 → 6). A build stops if its version was already released, so remember to raise the number with every change to the app.
 
 - **Updates:** once a day the app checks GitHub for a newer build. If there is one, a banner on the Log tab has an **Update** button that downloads it, and you tap Install. Setup → *Check for updates* checks right away.
 - **Install:** open the Releases page on your phone and download the newest APK. Tap it to install; Android will ask you to allow installing from your browser once. A newer build installs over the old one and keeps your data.
