@@ -89,6 +89,14 @@ public class ForageWidgetProvider extends AppWidgetProvider {
                     String sub = b.optString("short", b.optString("why", ""));
                     views.addView(R.id.flipper, item(ctx, b.optString("color"), b.optString("species") + " · " + b.optString("place"), sub));
                     added++;
+                } else if (j.optJSONArray("slides") != null && j.optJSONArray("slides").length() > 0) {
+                    // off-season slideshow, already put in order by the app / server
+                    JSONArray slides = j.getJSONArray("slides");
+                    for (int i = 0; i < slides.length() && i < 40; i++) {
+                        JSONObject s = slides.getJSONObject(i);
+                        views.addView(R.id.flipper, item(ctx, s.optString("color"), s.optString("title"), s.optString("sub")));
+                        added++;
+                    }
                 } else {
                     JSONObject n = j.optJSONObject("nextUp");
                     if (n != null) {

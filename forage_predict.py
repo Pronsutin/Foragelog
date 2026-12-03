@@ -236,6 +236,7 @@ class Model:
         self.species = live("species")
         self.sp_by_id = {s["id"]: s for s in records.get("species", [])}
         self.finds = live("finds")
+        self.records = live("records")
         self.live_locs = live("locations")
         self.weather = weather
         self._tally = {}
@@ -351,6 +352,86 @@ class Model:
         return [b for b in out if b["score"] > .12]
 
 
+# ---------------------------------------------------------------- fun facts for the off-season slideshow
+def fmt_date(s):
+    x = d(s)
+    return f"{x.day:02d}.{x.month:02d}.{x.year}"
+
+
+def fmt_g(g):
+    return f"{math.floor(g + 0.5):,}".replace(",", " ")
+
+
+def r1s(x):
+    v = math.floor(x * 10 + 0.5) / 10
+    return str(int(v)) if v == int(v) else str(v)
+
+
+def life_facts(m):
+    """Mirrors lifeFacts() in app/index.html."""
+    out, sp, yr, loc, hit, big = [], {}, {}, {}, {}, None
+    name = lambda sid: (m.sp_by_id.get(sid) or {}).get("name", "?")
+    color = lambda sid: (m.sp_by_id.get(sid) or {}).get("color") or "#888888"
+    lname = lambda lid: (m.locs.get(lid) or {}).get("name", "?")
+    for f in m.finds:
+        t = m.tally(f); tot = sum(t.values()); y = f["date"][:4]
+        for sid, l in t.items():
+            x = sp.setdefault(sid, {"l": 0, "n": 0, "y": set()}); x["l"] += l; x["n"] += 1; x["y"].add(y)
+        z = yr.setdefault(y, {"l": 0, "n": 0}); z["l"] += tot; z["n"] += 1
+        if f.get("locationId") != OTHER_LOC:
+            loc[f.get("locationId")] = loc.get(f.get("locationId"), 0) + 1
+            if tot > 0:
+                hit[f.get("locationId")] = hit.get(f.get("locationId"), 0) + 1
+        if tot > 0 and (big is None or tot > big[1]):
+            big = (f, tot, t)
+    if sp:
+        top = sorted(sp, key=lambda k: (-sp[k]["l"], k))[0]
+        out.append({"color": color(top), "title": f"Most collected: {name(top)}",
+                    "sub": f"{math.floor(sp[top]['l'] + .5)} L in {sp[top]['n']} trips · {len(sp[top]['y'])} seasons"})
+    if loc:
+        top = sorted(loc, key=lambda k: (-loc[k], k))[0]
+        out.append({"color": "#7cc46b", "title": f"Most visited: {lname(top)}",
+                    "sub": f"{loc[top]} trips · finds on {math.floor(100 * hit.get(top, 0) / loc[top] + .5)}% of them"})
+    if yr:
+        top = sorted(yr, key=lambda k: (-yr[k]["l"], k))[0]
+        if yr[top]["l"] > 0:
+            out.append({"color": "#e8a33d", "title": f"Best season: {top}", "sub": f"{math.floor(yr[top]['l'] + .5)} L in {yr[top]['n']} trips"})
+    if big:
+        f, tot, t = big
+        main = sorted(t, key=lambda k: (-t[k], k))[0]
+        out.append({"color": color(main), "title": f"Biggest haul: {r1s(tot)} L",
+                    "sub": f"{fmt_date(f['date'])} · {lname(f.get('locationId'))} · mostly {name(main)}"})
+    return out
+
+
+def record_facts(m):
+    best = {}
+    for r in m.records:
+        if r.get("speciesId") not in best or r.get("grams", 0) > best[r["speciesId"]].get("grams", 0):
+            best[r.get("speciesId")] = r
+    out = []
+    for r in sorted(best.values(), key=lambda r: -r.get("grams", 0)):
+        s = m.sp_by_id.get(r.get("speciesId")) or {}
+        sub = " · ".join(x for x in [r.get("holder") or "", fmt_date(r["date"]) if r.get("date") else ""] if x)
+        out.append({"color": s.get("color") or "#888888", "title": f"🏆 {s.get('name', '?')} {fmt_g(r.get('grams', 0))} g", "sub": sub})
+    return out
+
+
+def build_slides(m, next_up, prof):
+    slides = []
+    if next_up:
+        slides.append({"color": next_up["color"], "title": f"Next up: {next_up['species']}",
+                       "sub": f"from about {next_up['from']} · in {next_up['inDays']} days"})
+    A = life_facts(m) + record_facts(m)
+    B = [{"color": p["color"], "title": p["species"], "sub": " · ".join(x for x in [p["season"], p["rain"], p["temp"]] if x)} for p in prof]
+    for i in range(max(len(A), len(B))):
+        if i < len(A):
+            slides.append(A[i])
+        if i < len(B):
+            slides.append(B[i])
+    return slides
+
+
 # ---------------------------------------------------------------- what the widget shows
 def jround(x):
     """Round like JavaScript's Math.round (2.5 -> 3), so the server and the app show the same numbers."""
@@ -408,7 +489,7 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
         if best:
             s = m.sp_by_id.get(best[1], {})
             next_up = {"species": s.get("name", "?"), "color": s.get("color") or "#888888", "from": doy_label(best[2]),
-                       "inDays": best[0]}
+                       "inDays": math.floor(best[0] + .5)}
 
     # "what your log says" around the most-visited place (the phone widget cycles through these off-season)
     prof = []
@@ -423,5 +504,6 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
                          "n": pr["near"]})
 
     return {"date": today, "updated": time.strftime("%d.%m.%Y %H:%M"), "bets": bets, "places": places,
-            "nextUp": next_up, "profiles": prof, "around": top[0].get("name", "") if top else "",
+            "nextUp": next_up, "profiles": prof, "slides": [] if bets else build_slides(m, next_up, prof),
+            "around": top[0].get("name", "") if top else "",
             "weather": weather.status, "source": "server"}

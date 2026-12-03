@@ -216,12 +216,12 @@ async function download(name, text, type='application/json'){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 500); }
 
 /* ============ storage (IndexedDB) ============ */
-const COLS = ['locations','containers','species','finds'];
+const COLS = ['locations','containers','species','finds','records'];
 const DB = {
   db: null,
   open(){ return new Promise((res, rej) => {
-    const r = indexedDB.open('foragelog', 1);
-    r.onupgradeneeded = () => { const db = r.result; for(const s of [...COLS,'weather']) db.createObjectStore(s, {keyPath:'id'}); db.createObjectStore('meta', {keyPath:'k'}); };
+    const r = indexedDB.open('foragelog', 2);
+    r.onupgradeneeded = () => { const db = r.result; for(const s of [...COLS,'weather']) if(!db.objectStoreNames.contains(s)) db.createObjectStore(s, {keyPath:'id'}); if(!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', {keyPath:'k'}); };
     r.onsuccess = () => { this.db = r.result; res(); };
     r.onerror = () => rej(r.error);
   });},
@@ -229,7 +229,7 @@ const DB = {
   putMany(store, items){ return new Promise((res, rej) => { if(!items.length) return res(); const tx = this.db.transaction(store, 'readwrite'); const os = tx.objectStore(store); for(const it of items) os.put(it); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
   delMany(store, keys){ return new Promise((res, rej) => { if(!keys.length) return res(); const tx = this.db.transaction(store, 'readwrite'); const os = tx.objectStore(store); for(const k of keys) os.delete(k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); },
 };
-const S = {locations:[], containers:[], species:[], finds:[]};
+const S = {locations:[], containers:[], species:[], finds:[], records:[]};
 let M = {};               // settings / meta (per device, not synced)
 const W = {};             // W[locId][date] = {p: mm, t: °C, fc: bool}
 const live = col => S[col].filter(x => !x.deleted);
@@ -521,7 +521,40 @@ function widgetSummary(){
         temp: pr.temp && pr.temp.n >= 3 ? `${pr.temp.p25.toFixed(1)}–${pr.temp.p75.toFixed(1)} °C` : '', n: pr.near});
     }
   }
-  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, around: top ? top.name : '', source: 'phone'};
+  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, slides: bets.length ? [] : buildSlides(nextUp, prof), around: top ? top.name : '', source: 'phone'};
+}
+const fmtG = g => String(Math.round(g)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+/* life-long numbers from the log, for the off-season slideshow (same as forage_predict.py) */
+function lifeFacts(){
+  const finds = live('finds'), out = []; if(!finds.length) return out;
+  const sp = {}, yr = {}, loc = {}, hit = {}; let big = null;
+  for(const f of finds){
+    const t = tally(f), tot = Object.values(t).reduce((a, b) => a + b, 0), y = f.date.slice(0, 4);
+    for(const [sid, l] of Object.entries(t)){ const x = sp[sid] = sp[sid] || {l: 0, n: 0, y: new Set()}; x.l += l; x.n++; x.y.add(y); }
+    const z = yr[y] = yr[y] || {l: 0, n: 0}; z.l += tot; z.n++;
+    if(f.locationId !== OTHER_LOC){ loc[f.locationId] = (loc[f.locationId] || 0) + 1; if(tot > 0) hit[f.locationId] = (hit[f.locationId] || 0) + 1; }
+    if(tot > 0 && (!big || tot > big.tot)) big = {f, tot, t};
+  }
+  const topSp = Object.keys(sp).sort((a, b) => sp[b].l - sp[a].l || a.localeCompare(b))[0];
+  if(topSp) out.push({color: spColor(topSp), title: `Most collected: ${spName(topSp)}`, sub: `${Math.round(sp[topSp].l)} L in ${sp[topSp].n} trips · ${sp[topSp].y.size} seasons`});
+  const topLoc = Object.keys(loc).sort((a, b) => loc[b] - loc[a] || a.localeCompare(b))[0];
+  if(topLoc) out.push({color: '#7cc46b', title: `Most visited: ${locName(topLoc)}`, sub: `${loc[topLoc]} trips · finds on ${Math.round(100 * (hit[topLoc] || 0) / loc[topLoc])}% of them`});
+  const topY = Object.keys(yr).sort((a, b) => yr[b].l - yr[a].l || a.localeCompare(b))[0];
+  if(topY && yr[topY].l > 0) out.push({color: '#e8a33d', title: `Best season: ${topY}`, sub: `${Math.round(yr[topY].l)} L in ${yr[topY].n} trips`});
+  if(big){ const main = Object.keys(big.t).sort((a, b) => big.t[b] - big.t[a] || a.localeCompare(b))[0]; out.push({color: spColor(main), title: `Biggest haul: ${r1(big.tot)} L`, sub: `${fmtDate(big.f.date)} · ${locName(big.f.locationId)} · mostly ${spName(main)}`}); }
+  return out;
+}
+function recordBest(){ const best = {}; for(const r of live('records')) if(!best[r.speciesId] || r.grams > best[r.speciesId].grams) best[r.speciesId] = r; return best; }
+function recordFacts(){
+  return Object.values(recordBest()).sort((a, b) => b.grams - a.grams).map(r => ({color: spColor(r.speciesId), title: `🏆 ${spName(r.speciesId)} ${fmtG(r.grams)} g`, sub: [r.holder, r.date ? fmtDate(r.date) : ''].filter(Boolean).join(' · ')}));
+}
+/* off-season slideshow: next up first, then facts/records and species profiles taking turns */
+function buildSlides(nextUp, prof){
+  const slides = [];
+  if(nextUp) slides.push({color: nextUp.color, title: `Next up: ${nextUp.species}`, sub: `from about ${nextUp.from} · in ${nextUp.inDays} days`});
+  const A = [...lifeFacts(), ...recordFacts()], B = prof.map(p => ({color: p.color, title: p.species, sub: [p.season, p.rain, p.temp].filter(Boolean).join(' · ')}));
+  for(let i = 0; i < Math.max(A.length, B.length); i++){ if(A[i]) slides.push(A[i]); if(B[i]) slides.push(B[i]); }
+  return slides;
 }
 let widgetTimer = null;
 function pushWidget(){   // Android app only: hand the summary to the home-screen widget
@@ -870,7 +903,20 @@ function viewLog(){
   h += `</div>`;
   const recent = live('finds').sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt).slice(0, 4);
   if(recent.length) h += `<div class="card"><h3>Latest</h3><div class="list">${recent.map(findItem).join('')}</div></div>`;
+  h += recordFormHTML();
   return h;
+}
+let recForm = null;
+function recordFormHTML(){
+  if(!recForm) recForm = {sid: '', grams: '', holder: M.me || '', date: today()};
+  const best = recForm.sid && recordBest()[recForm.sid];
+  return `<details class="card sec" data-sec="rec" ${openSecs.has('rec') ? 'open' : ''}><summary><h3>🏆 Record mushroom</h3><span class="muted small">${live('records').length} logged <span class="chev">▸</span></span></summary><div style="margin-top:12px">
+    <div class="small muted" style="margin-bottom:6px">Weighed a big one? Log it here. Records show up in History, and on the phone widget in winter.</div>
+    <label class="f">Species</label><select data-field="rec.sid"><option value="">Choose…</option>${speciesByUse().map(sp => `<option value="${sp.id}" ${sp.id === recForm.sid ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select>
+    ${best ? `<div class="small muted" style="margin-top:4px">Record to beat: <b>${fmtG(best.grams)} g</b>${best.holder ? ` (${esc(best.holder)})` : ''}</div>` : ''}
+    <div class="grid2"><div><label class="f">Weight (g)</label><input inputmode="numeric" data-field="rec.grams" value="${esc(recForm.grams)}" placeholder="e.g. 640"></div><div><label class="f">Found by</label><input data-field="rec.holder" value="${esc(recForm.holder)}"></div></div>
+    <label class="f">Date</label><label class="datepick"><span class="btn">${fmtDate(recForm.date)}</span><input type="date" data-field="rec.date" value="${recForm.date}" max="${today()}" aria-label="date"></label>
+    <button class="btn primary" style="width:100%;margin-top:12px" data-act="saveRecord">Save record</button></div></details>`;
 }
 function paintLoadBits(L){ // update one container's visuals without re-rendering (smooth dragging)
   const lh = document.querySelector(`.load[data-k="${L.k}"] .lhead`); if(lh) lh.innerHTML = loadHeadHTML(L);
@@ -944,9 +990,23 @@ function viewNow(){
 }
 
 /* ---------- HISTORY ---------- */
+function recordsCardHTML(){
+  const recs = live('records'); if(!recs.length) return '';
+  const best = recordBest(), bySp = {};
+  for(const r of recs) (bySp[r.speciesId] = bySp[r.speciesId] || []).push(r);
+  const order = Object.keys(bySp).sort((a, b) => best[b].grams - best[a].grams);
+  let h = `<details class="card sec" data-sec="recs" ${openSecs.has('recs') ? 'open' : ''}><summary><h3>🏆 Records</h3><span class="muted small">${order.length} species <span class="chev">▸</span></span></summary><div class="list" style="margin-top:8px">`;
+  for(const sid of order){
+    const list = bySp[sid].sort((a, b) => b.grams - a.grams);
+    h += `<div class="item"><div class="row between"><b>${dot(sid)}${esc(spName(sid))}</b><b>${fmtG(list[0].grams)} g</b></div>`;
+    h += list.map((r, i) => `<div class="row between small ${i ? 'muted' : ''}"><span>${i ? fmtG(r.grams) + ' g · ' : ''}${esc(r.holder || '?')}${r.date ? ' · ' + fmtDate(r.date) : ''}</span><button class="btn small ghost danger" style="padding:2px 8px" data-act="delRecord" data-id="${r.id}" aria-label="delete">✕</button></div>`).join('');
+    h += `</div>`;
+  }
+  return h + `</div></details>`;
+}
 function viewHistory(){
   const all = live('finds');
-  if(!all.length) return `<div class="card empty">No entries yet.</div>`;
+  if(!all.length) return recordsCardHTML() || `<div class="card empty">No entries yet.</div>`;
   const years = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
   if(histLoc !== 'all' && !byId('locations', histLoc)) histLoc = 'all';
   const inYear = all.filter(f => histYear === 'all' || f.date.startsWith(histYear));
@@ -954,7 +1014,7 @@ function viewHistory(){
   if(histSpecies !== 'all') fs = fs.filter(f => hasSpecies(f, histSpecies));
   fs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
   const usedLocs = live('locations').filter(L => all.some(f => f.locationId === L.id)).sort((a, b) => a.name.localeCompare(b.name));
-  let h = `<div class="card"><div class="grid3"><select data-field="histLoc"><option value="all">All places</option>${usedLocs.map(L => `<option value="${L.id}" ${L.id === histLoc ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><select data-field="histYear"><option value="all">All years</option>${years.map(y => `<option ${y === histYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
+  let h = recordsCardHTML() + `<div class="card"><div class="grid3"><select data-field="histLoc"><option value="all">All places</option>${usedLocs.map(L => `<option value="${L.id}" ${L.id === histLoc ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><select data-field="histYear"><option value="all">All years</option>${years.map(y => `<option ${y === histYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
     <select data-field="histSpecies"><option value="all">All species</option>${live('species').map(s => `<option value="${s.id}" ${s.id === histSpecies ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div></div>`;
   h += histLoc === 'all' ? placesCard(inYear) : placeCard(histLoc, inYear.filter(f => f.locationId === histLoc));
 
@@ -1226,6 +1286,17 @@ document.addEventListener('click', async e => {
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
     case 'reload': location.reload(); break;
+    case 'saveRecord': {
+      const grams = Math.round(parseFloat(String(recForm.grams).replace(',', '.').replace(/\s/g, '')));
+      if(!recForm.sid){ toast('Pick the species'); break; }
+      if(!(grams > 0)){ toast('Enter the weight in grams'); break; }
+      const prev = recordBest()[recForm.sid];
+      await saveRec('records', {id: uid(), speciesId: recForm.sid, grams, holder: recForm.holder.trim(), date: recForm.date});
+      toast(!prev || grams > prev.grams ? `🏆 New record: ${spName(recForm.sid)} ${fmtG(grams)} g!` : `Saved – the record is still ${fmtG(prev.grams)} g`);
+      recForm = {sid: '', grams: '', holder: recForm.holder, date: today()};
+      pushWidget(); render(); break;
+    }
+    case 'delRecord': if(confirm('Delete this record?')){ await softDelete('records', id); pushWidget(); render(); } break;
     case 'colorOpen': openColor(id, k); break;
     case 'colorCancel': cedit = null; paintSheet(); break;
     case 'colorRevert': { const [h, s2, l] = toHsl(cedit.orig); Object.assign(cedit, {h: Math.round(h * 360), s: Math.round(s2 * 100), l: Math.round(l * 100)}); paintSheet(true); break; }
@@ -1273,6 +1344,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const el = e.target, f = el.dataset.field;
   if(f === 'draftNote'){ draft.note = el.value; keepDraft(); }
+  else if(f === 'rec.grams'){ recForm.grams = el.value; }
+  else if(f === 'rec.holder'){ recForm.holder = el.value; }
   else if(f === 'ced'){ cedit[el.dataset.k] = +el.value; paintSheet(false); }
   else if(f === 'nudge'){
     const sp = byId('species', el.dataset.id); if(!sp) return;
@@ -1341,6 +1414,8 @@ document.addEventListener('change', async e => {
   const v = el.value, id = el.dataset.id;
   if(f === 'draftDate'){ if(v) draft.date = v > today() ? today() : v; keepDraft(); render(); }
   else if(f === 'nowDate'){ nowDate = v; render(); }
+  else if(f === 'rec.sid'){ recForm.sid = v; render(); }
+  else if(f === 'rec.date'){ if(v) recForm.date = v > today() ? today() : v; render(); }
   else if(f === 'profLoc'){ profLoc = v; render(); }
   else if(f === 'histLoc'){ histLoc = v; histLimit = 60; render(); }
   else if(f === 'histYear'){ histYear = v; histLimit = 60; render(); }

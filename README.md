@@ -82,12 +82,16 @@ Then right-click the desktop → **Add Widgets…** → search **Forage Log** �
 
 The widget reads `http://localhost:8765/api/widget`, which needs no token from the computer itself; other devices still need the token.
 
+## Record mushrooms
+
+At the very bottom of the Log tab, **🏆 Record mushroom** (folded away) logs a weighed mushroom: species, grams, who found it, and the date. History lists the records per species, and the phone widget shows them off in winter. They sync like everything else.
+
 ## Phone widget (Android)
 
 A slim home-screen widget, 3×1 and resizable: long-press the home screen → **Widgets** → **Forage Log**.
 
 - **In season** it shows only the best bet: colour dot, species · place, and a short line such as `rain 42 mm ✓ · 15.2 °C ✓ · found 6/9`.
-- **Out of season** it fades slowly through *Next up* and what your log says about each species (season, usual rain and temperature).
+- **Out of season** it fades slowly (about 10 s per slide) through *Next up*, fun facts from your log (most collected species, most visited place, best season, biggest haul), your 🏆 record mushrooms, and what your log says about each species (season, usual rain and temperature).
 - Tap it to open the app.
 
 The app refreshes the widget whenever you use it, anywhere. On home Wi-Fi the widget also fetches a fresh summary from the home server about once an hour (using the server address and token from Setup).

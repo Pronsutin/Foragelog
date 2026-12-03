@@ -32,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import forage_predict  # noqa: E402  (predictions for the desktop widget)
 
-COLLECTIONS = ("locations", "containers", "species", "finds")
+COLLECTIONS = ("locations", "containers", "species", "finds", "records")
 MAX_BODY = 50 * 1024 * 1024
 KEEP_BACKUPS = 60
 REPO = "Pronsutin/Foragelog"
