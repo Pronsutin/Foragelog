@@ -121,9 +121,3 @@ GitHub builds the app automatically whenever the code changes (see `.github/work
 - **First start:** go to Setup and enter the server address (`http://192.168.x.x:8765`), the token and your name. Your data comes over from the home server the first time it syncs. The Android app keeps its own copy and doesn't share it with the browser version.
 - **Backups:** "Export backup" opens Android's share menu, so you can save the file to Files or send it anywhere.
 - **Signing key:** the builds are signed with `build/debug.keystore.b64`, a key the first build creates and saves. This is fine for private testing, but a public F-Droid release should not reuse it (F-Droid signs apps with its own key anyway).
-
-## Road to F-Droid
-
-1. Choose a free licence (e.g. GPL-3.0) and put the code in a public git repo (Codeberg or GitHub).
-2. Wrap `app/` as an Android app with Capacitor (open source, builds with plain Gradle). This adds real GPS and offline use.
-3. Request inclusion at gitlab.com/fdroid/rfp, or open a merge request to fdroiddata with a build recipe.
