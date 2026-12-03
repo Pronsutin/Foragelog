@@ -88,6 +88,23 @@ input[type=checkbox]{width:22px;height:22px;padding:0;accent-color:var(--acc);fl
 .datepick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
 .lookrow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-top:8px}
 .lookrow .patpick{flex:1 1 100%;order:5}
+.cdot{width:26px;height:26px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.25) inset}
+button.pick{color:var(--text);font-weight:500}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none}
+#sheet.show{display:block}
+#sheet .back{position:fixed;inset:0;background:rgba(0,0,0,.55)}
+#sheet .box{position:relative;max-width:520px;margin:0 auto;background:var(--card);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.5)}
+.cmp{display:flex;height:56px;border-radius:12px;overflow:hidden;margin:8px 0 6px;box-shadow:0 0 0 1px var(--line)}
+.cmp span{flex:1;display:flex;align-items:flex-end;padding:4px 8px;font-size:12px;font-weight:600}
+.cmp .now{flex:2}
+.csl{margin-top:12px}
+.csl .top{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);margin-bottom:4px}
+.csl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;border-radius:15px;margin:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+.csl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:transparent;border:4px solid #fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.5)}
+.csl input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:transparent;border:4px solid #fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.6)}
+.csl input[type=range]::-moz-range-track{background:transparent}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.presets button{width:30px;height:30px;border-radius:50%;border:0;padding:0;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.25)}
 .nudge{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);flex:1 1 100%;order:4}
 .nudge input[type=range]{width:auto;flex:1;height:28px;margin:0}
 .lp .nudge{flex:1 1 100%}
@@ -158,6 +175,7 @@ td.n,th.n{text-align:right}
   <button data-tab="setup">Setup</button>
 </nav>
 <div id="toast"></div>
+<div id="sheet"></div>
 <input type="file" id="fileIn" hidden>
 <script>
 'use strict';
@@ -466,6 +484,15 @@ function seasonScore(d, s){
 /* ============ sync with home server ============ */
 let syncState = {st: 'off', msg: 'local only'};
 let syncTimer = null, syncing = false;
+/* web version: the page comes from the computer, which updates itself; offer a reload when it has */
+let server = {version: null, update: '', loaded: null};
+function noteServer(js){
+  if(!js || js.version === undefined) return;
+  server.version = js.version; server.update = js.update || '';
+  if(server.loaded === null) server.loaded = js.version;
+  else if(!NATIVE && js.version && js.version !== server.loaded && tab !== 'setup') render();
+}
+const webUpdated = () => !NATIVE && server.loaded !== null && server.version && server.version !== server.loaded;
 function paintSync(){
   const el = $('#syncDot'); el.className = syncState.st === 'ok' ? 'ok' : syncState.st === 'err' ? 'err' : syncState.st === 'busy' ? 'busy' : '';
   el.querySelector('span').textContent = syncState.msg;
@@ -484,6 +511,7 @@ async function sync(manual){
     if(r.status === 401) throw new Error('wrong token');
     if(!r.ok) throw new Error('HTTP ' + r.status);
     const js = await r.json();
+    noteServer(js);
     const n = await mergeRecords(js.records);
     await setMeta('lastSync', Date.now());
     syncState = {st:'ok', msg:'synced ' + fmtStamp(Date.now()).slice(11)};
@@ -496,7 +524,7 @@ async function sync(manual){
 }
 async function autodetectServer(){
   if(NATIVE || M.syncUrl !== undefined || !/^https?:$/.test(location.protocol)) return;
-  try{ const r = await fetch(location.origin + '/api/ping', {cache:'no-store'}); const js = await r.json(); if(js && js.app === 'foragelog'){ await setMeta('syncUrl', location.origin); if(js.tokenRequired) toast('Enter the sync token in Setup'); } }catch(e){}
+  try{ const r = await fetch(location.origin + '/api/ping', {cache:'no-store'}); const js = await r.json(); noteServer(js); if(js && js.app === 'foragelog'){ await setMeta('syncUrl', location.origin); if(js.tokenRequired) toast('Enter the sync token in Setup'); } }catch(e){}
 }
 
 /* ============ UI state ============ */
@@ -730,6 +758,7 @@ async function checkUpdate(force){
   }catch(e){ if(force) toast('Could not check for updates: ' + e.message); }
 }
 function updateBanner(){
+  if(webUpdated()) return `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 Forage Log ${esc(server.version)} is ready</span><button class="btn small primary" data-act="reload">Reload</button></div></div>`;
   return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 New version available (${update.ver})</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
 }
 
@@ -949,13 +978,58 @@ function placeCard(locId, trips){
 }
 
 /* ---------- SETUP ---------- */
+/* ---- colour editor: opens at the current colour; hue / saturation / lightness sliders ---- */
+let cedit = null;   // {id, k, orig, h, s, l}
+const PRESETS = ['#e8a33d','#f2c14e','#d4c18f','#e2d6b8','#c9733a','#a0522d','#8a5a3b','#5c4033','#c95c4a','#e07a8a','#b8a04a','#7cc46b','#4e8a5a','#6a9fd1','#a77ad1','#4a4a4a','#9a9a9a','#f4f1ea'];
+function ceditHex(){ return fromHsl(cedit.h / 360, cedit.s / 100, cedit.l / 100); }
+function ceditColorOf(sp, k){ return k === 'color' ? (sp.color || '#888888') : ((sp.look || {})[k] || sp.color || '#888888'); }
+function openColor(id, k){
+  const sp = byId('species', id); if(!sp) return;
+  const hex = ceditColorOf(sp, k), [h, s, l] = toHsl(hex);
+  cedit = {id, k, orig: hex, h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100)};
+  paintSheet(true);
+}
+function paintSheet(full){
+  const el = $('#sheet');
+  if(!cedit){ el.className = ''; el.innerHTML = ''; return; }
+  const hex = ceditHex(), H = cedit.h, S = cedit.s, L = cedit.l;
+  const hueTrack = `linear-gradient(to right, ${[0,60,120,180,240,300,360].map(x => `hsl(${x},${S}%,${L}%)`).join(',')})`;
+  const satTrack = `linear-gradient(to right, hsl(${H},0%,${L}%), hsl(${H},100%,${L}%))`;
+  const litTrack = `linear-gradient(to right, hsl(${H},${S}%,0%), hsl(${H},${S}%,50%), hsl(${H},${S}%,100%))`;
+  const txt = c => lumOf(c) > 140 ? '#1b1305' : '#fff';
+  if(full){
+    const what = {color: 'Colour', c2: (lookOf(cedit.id).grad === 'glow' ? 'Centre' : 'Edge') + ' colour', ink: 'Marks colour'}[cedit.k];
+    el.innerHTML = `<div class="back" data-act="colorCancel"></div><div class="box">
+      <div class="row between"><b>${esc(spName(cedit.id))} · ${what}</b><button class="btn small ghost" data-act="colorCancel">✕</button></div>
+      <div class="cmp"><span class="old" data-act="colorRevert" title="tap to go back"></span><span class="now"></span></div>
+      <div class="csl"><div class="top"><span>Hue</span><span data-v="h"></span></div><input type="range" min="0" max="360" step="1" data-field="ced" data-k="h"></div>
+      <div class="csl"><div class="top"><span>Saturation <span class="small">(grey ⟷ vivid)</span></span><span data-v="s"></span></div><input type="range" min="0" max="100" step="1" data-field="ced" data-k="s"></div>
+      <div class="csl"><div class="top"><span>Lightness <span class="small">(dark ⟷ light)</span></span><span data-v="l"></span></div><input type="range" min="0" max="100" step="1" data-field="ced" data-k="l"></div>
+      <div class="presets">${PRESETS.map(c => `<button style="background:${c}" data-act="colorPreset" data-n="${c}" aria-label="${c}"></button>`).join('')}</div>
+      <div class="row" style="margin-top:16px"><button class="btn grow" data-act="colorCancel">Cancel</button><button class="btn primary grow" data-act="colorSave">Use this colour</button></div></div>`;
+    el.className = 'show';
+  }
+  const old = el.querySelector('.cmp .old'), now = el.querySelector('.cmp .now');
+  old.style.background = cedit.orig; old.style.color = txt(cedit.orig); old.textContent = 'before';
+  now.style.background = hex; now.style.color = txt(hex); now.textContent = 'new ' + hex;
+  const set = (k, track, v, label) => { const r = el.querySelector(`input[data-k=${k}]`); r.style.background = track; if(full || document.activeElement !== r) r.value = v; el.querySelector(`[data-v=${k}]`).textContent = label; };
+  set('h', hueTrack, H, H + '°'); set('s', satTrack, S, S + '%'); set('l', litTrack, L, L + '%');
+}
+async function saveColor(){
+  const sp = byId('species', cedit.id); const hex = ceditHex(), k = cedit.k;
+  cedit = null; paintSheet();
+  if(!sp) return;
+  if(k === 'color') await saveRec('species', {...sp, color: hex});
+  else await saveRec('species', {...sp, look: {...(sp.look || {}), [k]: hex}});
+  render();
+}
+
 function lookRowHTML(s){
   const pat = spPattern(s.id), look = s.look || {}, fancy = Object.keys(look).length > 0, open = openLook.has(s.id);
   let h = `<div class="lookrow">
     <span class="lookprev"><span class="pd" style="${spBg(s.id)}"></span><span class="pb" style="${spBg(s.id)}"></span></span>
-    <label class="pick" title="Change colour"><input type="color" data-field="sp.color" data-id="${s.id}" value="${s.color || '#e8a33d'}"><span>Colour</span></label>
+    <button class="pick" data-act="colorOpen" data-id="${s.id}" data-k="color" title="Change colour"><span class="cdot" style="background:${s.color || '#e8a33d'}"></span><span>Colour</span></button>
     <label class="pick patpick" title="Change pattern"><span class="pframe" style="${patSample(pat, look)}"></span><select data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === pat ? 'selected' : ''}>${P.name}</option>`).join('')}<option value="custom" ${pat === 'custom' ? 'selected' : ''}>Draw your own…</option></select></label>
-    ${nudgeHTML(s.id, 'color', 'light', 'Darker', 'Lighter')}
     <span class="grow"></span><button class="btn small ${open ? 'primary' : 'ghost'}" data-act="lookMore" data-id="${s.id}" title="more options">🎨 More${fancy && !open ? ' •' : ''}</button></div>`;
   if(open) h += lookPanelHTML(s);
   return h;
@@ -967,14 +1041,13 @@ function lookPanelHTML(s){
   const look = s.look || {}, id = s.id, pat = spPattern(id), bg = spBg(id);
   let h = `<div class="lookpanel">
     <div class="lookdemo"><span class="d1" style="${bg}"></span><span class="d2" style="${bg}"></span><span class="d3" style="${bg}"></span><span class="small muted">how it looks as a dot, a bar and a jar</span></div>
-    <div class="lp"><span class="lpl">Colour</span>${nudgeHTML(id, 'color', 'vivid', 'Duller', 'Brighter').replace('class="nudge"', 'class="nudge" style="margin-left:0;flex:1"')}</div>
     <div class="lp"><span class="lpl">Shading</span>${segHTML(id, 'grad', look.grad || 'none', [['none','None'],['glow','Glow'],['ring','Edge']])}
-      ${look.grad === 'glow' || look.grad === 'ring' ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.c2" data-id="${id}" value="${look.c2 || s.color || '#888888'}"><span>${look.grad === 'glow' ? 'Centre' : 'Edge'}</span></label>${nudgeHTML(id, 'c2', 'light', 'Darker', 'Lighter')}` : ''}</div>`;
+      ${look.grad === 'glow' || look.grad === 'ring' ? `<button class="pick" style="margin-left:4px" data-act="colorOpen" data-id="${id}" data-k="c2"><span class="cdot" style="background:${look.c2 || s.color || '#888888'}"></span><span>${look.grad === 'glow' ? 'Centre' : 'Edge'} colour</span></button>` : ''}</div>`;
   if(pat !== 'none'){
     h += `<div class="lp"><span class="lpl">Pattern size</span>${segHTML(id, 'size', look.size || 1, [[.7,'Small'],[1,'Normal'],[1.5,'Large']])}</div>
     <div class="lp"><span class="lpl">Direction</span>${segHTML(id, 'rot', look.rot || 0, [[0,'Normal'],[90,'Turned']])}</div>
     <div class="lp"><span class="lpl">Pattern colour</span>${segHTML(id, 'inkMode', look.ink ? 'custom' : 'auto', [['auto','Auto'],['custom','Own']])}
-      ${look.ink ? `<label class="pick" style="margin-left:4px"><input type="color" data-field="look.ink" data-id="${id}" value="${look.ink}"><span>Marks</span></label>${nudgeHTML(id, 'ink', 'light', 'Darker', 'Lighter')}` : ''}</div>
+      ${look.ink ? `<button class="pick" style="margin-left:4px" data-act="colorOpen" data-id="${id}" data-k="ink"><span class="cdot" style="background:${look.ink}"></span><span>Marks colour</span></button>` : ''}</div>
     <div class="lp"><span class="lpl">Strength</span><input type="range" min="15" max="100" step="5" value="${Math.round((look.inkOp ?? .5) * 100)}" data-field="look.inkOp" data-id="${id}" style="width:60%"></div>`;
   }
   if(pat === 'custom'){
@@ -990,7 +1063,8 @@ function secOpen(key, title, info){
   return `<details class="card sec" data-sec="${key}" ${openSecs.has(key) ? 'open' : ''}><summary><h3>${title}</h3><span class="muted small">${info} <span class="chev">▸</span></span></summary><div style="margin-top:12px"></div>`;
 }
 function viewSetup(){
-  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Version ${myVersion()}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>` : '');
+  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Version ${myVersion()}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>`
+    : server.loaded !== null ? `<div class="card"><h3>App</h3><div class="muted small">Version ${esc(server.loaded || '?')}, served by your computer${server.update ? ` · ${esc(server.update)}` : ''}</div></div>` : '');
   h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
   const lcnt = locUse();
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
@@ -1107,6 +1181,12 @@ document.addEventListener('click', async e => {
     }
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
+    case 'reload': location.reload(); break;
+    case 'colorOpen': openColor(id, k); break;
+    case 'colorCancel': cedit = null; paintSheet(); break;
+    case 'colorRevert': { const [h, s2, l] = toHsl(cedit.orig); Object.assign(cedit, {h: Math.round(h * 360), s: Math.round(s2 * 100), l: Math.round(l * 100)}); paintSheet(true); break; }
+    case 'colorPreset': { const [h, s2, l] = toHsl(b.dataset.n); Object.assign(cedit, {h: Math.round(h * 360), s: Math.round(s2 * 100), l: Math.round(l * 100)}); paintSheet(true); break; }
+    case 'colorSave': await saveColor(); break;
     case 'lookMore': openLook.has(id) ? openLook.delete(id) : openLook.add(id); render(); break;
     case 'look': case 'pix': case 'pixAll': case 'lookReset': {
       const sp = byId('species', id); if(!sp) break;
@@ -1149,6 +1229,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const el = e.target, f = el.dataset.field;
   if(f === 'draftNote'){ draft.note = el.value; keepDraft(); }
+  else if(f === 'ced'){ cedit[el.dataset.k] = +el.value; paintSheet(false); }
   else if(f === 'nudge'){
     const sp = byId('species', el.dataset.id); if(!sp) return;
     const field = el.dataset.k, base = field === 'color' ? (sp.color || '#888888') : ((sp.look || {})[field] || sp.color || '#888888');

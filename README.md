@@ -35,6 +35,10 @@ On each phone, open `http://<computer-ip>:8765` (run `ip -4 addr` to find the IP
 
 Shared data is kept in `~/.local/share/foragelog/data.json`, with a daily backup copy in `backups/` (the last 60 days are kept). The data lives outside the code folder, so updating or even deleting `~/foragelog` never touches it.
 
+### Updates
+
+The server keeps itself up to date: every 6 hours it checks GitHub for a newer version and installs it. In a git copy it uses `git pull`; in a plain folder it downloads the files. The web page then shows a **Reload** banner. Setup → App shows which version the computer runs and when it last checked. To turn this off, start the server with `--no-update`.
+
 ### Run in the background and update itself
 
 This starts the server when you log in. It also restarts it once a day, and every start first downloads the newest version from GitHub. After that you never have to update the computer by hand.
