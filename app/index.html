@@ -135,6 +135,15 @@ details.sec summary::-webkit-details-marker{display:none}
 details.sec summary h3{margin:0}
 details.sec .chev{display:inline-block;transition:transform .15s;margin-left:6px}
 details.sec[open] .chev{transform:rotate(90deg)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.day{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 1px 5px;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;color:var(--text)}
+.day.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset;background:#33402c}
+.day .dw{font-weight:700;font-size:12px;white-space:nowrap}
+.day .dd{color:var(--dim);font-size:11px}
+.day .dr{font-size:12px;margin-top:3px;white-space:nowrap} .day .dr small{font-size:9px;color:var(--dim)}
+.day .dt{font-size:12px;font-weight:600}
+.day .db{height:16px;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.day .db i{display:block;width:13px;height:13px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .grid3 select{padding:9px 6px;font-size:14px}
 tr.tap{cursor:pointer}
@@ -629,7 +638,8 @@ let nowDate = null;
 let histYear = 'all', histSpecies = 'all', histLoc = 'all', histLimit = 60;
 let profLoc = null;
 const openSecs = new Set();   // which Setup sections are unfolded
-const openLook = new Set();   // species with the 🎨 panel open
+const openLook = new Set();
+const freshIds = new Set();   // just-added places/species: kept at the bottom of their list until Done   // species with the 🎨 panel open
 const logMode = () => M.logMode || 'list';
 
 function newDraft(){
@@ -943,14 +953,13 @@ function viewNow(){
   const Pc = {}; const Pof = id => Pc[id] || (Pc[id] = profiles(id));
   const okLoc = id => { const L = id && byId('locations', id); return L && !L.deleted && hasCoords(L); };
   if(!okLoc(profLoc)) profLoc = okLoc(M.lastLoc) ? M.lastLoc : ((locs.find(hasCoords) || {}).id || null);
-  let h = `<div class="card"><div class="row between"><h2 style="margin:0">What to look for</h2>
-    <select data-field="nowDate" style="width:auto">${[0,1,2,3,4,5,6].map(i => { const d = addDays(tdy, i); return `<option value="${d}" ${d === nowDate ? 'selected' : ''}>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : fmtShort(d)}</option>`; }).join('')}</select></div>
-    <div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
+  if(nowDate < tdy || nowDate > addDays(tdy, 6)) nowDate = tdy;
+  let h = `<div class="card"><h2 style="margin:0">What to look for</h2><div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
   if(!locs.length) return h + `<div class="card empty">Add locations with coordinates in Setup and the weather is collected automatically.</div>`;
 
-  const bets = computeBets(nowDate, Pof);
+  const bets = computeBets(tdy, Pof);
   const cls = ok => ok === 'near' ? 'near' : ok ? 'ok' : 'no';
-  h += `<div class="card"><h3>Best bets ${nowDate === tdy ? 'today' : 'on ' + fmtDate(nowDate)}</h3>`;
+  h += `<div class="card"><h3>Best bets today</h3>`;
   const top = bets.filter(b => b.score > .12).slice(0, 10);
   if(!top.length) h += `<div class="muted">${locs.some(L => Object.values(Pof(L.id)).some(p => p.n >= 3)) ? 'Nothing in season according to your log.' : 'Log at least 3 finds of a species to get suggestions. Importing your old logbook (Setup → Import CSV) gets you there immediately.'}</div>`;
   for(const b of top){
@@ -963,15 +972,37 @@ function viewNow(){
   }
   h += `<div class="small muted" style="margin-top:8px">Based only on your own log: time of year, rain over the previous 14 days and mean temperature over the previous 7 days, compared with the conditions when you found each species. Finds near the location count fully, finds far away (another climate) count very little. <span class="ok">Green</span> = typical, <span class="near">amber</span> = unusual but seen before, <span class="no">red</span> = outside what you've seen.</div></div>`;
 
-  h += `<div class="card"><h3>Conditions</h3><table><tr><th>Location</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th><th class="n">Rain next 7 d</th></tr>`;
-  for(const L of locs.filter(L => L.id !== OTHER_LOC)){
-    const ft = features(L.id, nowDate), fr = forecastRain(L.id, tdy, 7);
-    const st = M['wx_' + L.id] || {};
-    const noCoord = !(isNum(L.lat) && isNum(L.lon));
-    const cell = v => v != null ? v : (st.err ? '<span class="warn">⚠</span>' : '…');
-    h += `<tr><td>${esc(L.name)}</td>${noCoord ? '<td colspan="3" class="n muted">no coordinates</td>' : `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(fr != null ? Math.round(fr) + ' mm' : null)}</td>`}</tr>`;
+  // the week ahead: one square per day; tap a day to see it place by place below
+  const wxLocs = locs.filter(hasCoords);
+  const fmtRain = p => p < 9.95 ? p.toFixed(1) : String(Math.round(p));
+  const dayBets = {};
+  h += `<div class="card"><h3>Next 7 days</h3><div class="week">`;
+  for(let i = 0; i < 7; i++){
+    const d = addDays(tdy, i), [y, m, dd] = d.split('-').map(Number);
+    const xs = wxLocs.map(L => (W[L.id] || {})[d]).filter(Boolean);
+    const ps = xs.filter(x => x.p != null).map(x => x.p), ts = xs.filter(x => x.t != null).map(x => x.t);
+    const p = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null, t = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null;
+    const db = dayBets[d] = computeBets(d, Pof).filter(b => b.score > .12);
+    const best = db[0];
+    h += `<button class="day ${d === nowDate ? 'on' : ''}" data-act="pickDay" data-n="${d}">
+      <span class="dw">${i === 0 ? 'Today' : DOW[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]}</span><span class="dd">${dd}.${m}.</span>
+      <span class="dr">${p != null ? fmtRain(p) + '<small> mm</small>' : '–'}</span><span class="dt">${t != null ? Math.round(t) + '°' : '–'}</span>
+      <span class="db">${best ? `<i style="${spBg(best.sid, .6)};opacity:${(.35 + .65 * Math.min(1, best.score)).toFixed(2)}" title="${esc(spName(best.sid))}"></i>` : ''}</span></button>`;
   }
-  h += `</table></div>`;
+  h += `</div><div class="small muted" style="margin-top:8px">Rain and temperature for each day, averaged over your places. The dot is that day's best bet; the stronger it looks, the better the bet. Tap a day to see it place by place.</div></div>`;
+
+  // conditions on the chosen day, place by place
+  const sel = nowDate, selBets = dayBets[sel] || [];
+  h += `<div class="card"><h3>${sel === tdy ? 'Today' : fmtShort(sel)}${sel > tdy ? ' <span style="text-transform:none;letter-spacing:0;font-weight:500">(forecast)</span>' : ''}</h3><table><tr><th>Place</th><th class="n nw">🌧 14 d</th><th class="n nw">🌡 7 d</th><th class="n nw">That day</th></tr>`;
+  for(const L of locs.filter(L => L.id !== OTHER_LOC)){
+    const ft = features(L.id, sel), dayx = (W[L.id] || {})[sel];
+    const st = M['wx_' + L.id] || {};
+    const cell = v => v != null ? v : (st.err ? '<span class="warn">⚠</span>' : '…');
+    const best = selBets.find(b => b.L.id === L.id);
+    const nameCell = `${esc(L.name)}${best ? `<div class="small">${dot(best.sid)}${esc(spName(best.sid))}</div>` : ''}`;
+    h += `<tr><td>${nameCell}</td>${!hasCoords(L) ? '<td colspan="3" class="n muted">no coordinates</td>' : `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(dayx && dayx.p != null ? fmtRain(dayx.p) + ' mm' : null)}${dayx && dayx.t != null ? `<div class="small muted">${Math.round(dayx.t)} °C</div>` : ''}</td>`}</tr>`;
+  }
+  h += `</table><div class="small muted" style="margin-top:6px">Rain over the 14 days and mean temperature over the 7 days up to that day, the weather on the day itself, and each place's best bet that day.</div></div>`;
 
   const P = Pof(profLoc);
   const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => P[a].season.p50 - P[b].season.p50);
@@ -1174,14 +1205,16 @@ function viewSetup(){
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
   h += secOpen('loc', 'Locations', `${locAll.length} ${locAll.length === 1 ? 'place' : 'places'}`) + `<div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
     <input data-field="locFilter" placeholder="Filter places…" style="margin-bottom:8px" autocomplete="off">`;
-  for(const [title, list] of [['On the log screen', locAll.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locAll.filter(L => !isCommonLoc(L, lcnt))]]){
-  h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title} (${list.length})</div>`;
+  const locNew = locAll.filter(L => freshIds.has(L.id)), locOld = locAll.filter(L => !freshIds.has(L.id));
+  for(const [title, list] of [['On the log screen', locOld.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locOld.filter(L => !isCommonLoc(L, lcnt))], ['New', locNew]]){
+  if(title === 'New' && !list.length) continue;
+  h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${title} (${list.length})`}</div>`;
   for(const L of list){
     h += `<div class="locrow" data-locname="${esc(fold(L.name))}"><input data-field="loc.name" data-id="${L.id}" value="${esc(L.name)}">
       ${L.id === OTHER_LOC ? '' : `<label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="loc.common" data-id="${L.id}" ${isCommonLoc(L, lcnt) ? 'checked' : ''}> On log screen <span class="muted">· ${lcnt[L.id] || 0} trips</span></label>`}
       <div class="grid2" style="margin-top:6px"><input inputmode="decimal" data-field="loc.lat" data-id="${L.id}" value="${isNum(L.lat) ? L.lat : ''}" placeholder="latitude"><input inputmode="decimal" data-field="loc.lon" data-id="${L.id}" value="${isNum(L.lon) ? L.lon : ''}" placeholder="longitude"></div>
       <div class="small" style="margin-top:6px">${L.id === OTHER_LOC && !hasCoords(L) ? '<span class="muted">For one-off places – no coordinates, write the place in the note. Not used for predictions.</span>' : wxInfo(L)}</div>
-      <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button></div></div>`;
+      <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button>${freshIds.has(L.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${L.id}">Done</button>` : ''}</div></div>`;
   }
   }
   h += `<button class="btn" data-act="addLoc">+ Add location</button></details>`;
@@ -1193,12 +1226,14 @@ function viewSetup(){
 
   const cnt = spUse();
   const spAll = live('species').sort((a, b) => a.name.localeCompare(b.name));
-  const groups = [['On the log screen', spAll.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spAll.filter(s => !isCommon(s, cnt))]];
+  const spNew = spAll.filter(s => freshIds.has(s.id)), spOld = spAll.filter(s => !freshIds.has(s.id));
+  const groups = [['On the log screen', spOld.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spOld.filter(s => !isCommon(s, cnt))], ['New', spNew]];
   h += secOpen('sp', 'Species', `${spAll.length} species`) + `<div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
     <input data-field="spFilter" placeholder="Filter species…" style="margin-bottom:8px" autocomplete="off">`;
   for(const [title, list] of groups){
-    h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title} (${list.length})</div>`;
-    for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(s.name))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button></div>
+    if(title === 'New' && !list.length) continue;
+    h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${title} (${list.length})`}</div>`;
+    for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(s.name))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button>${freshIds.has(s.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${s.id}">Done</button>` : ''}</div>
     <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· logged ${cnt[s.id] || 0}×</span></label>
     ${lookRowHTML(s)}</div>`;
   }
@@ -1229,7 +1264,7 @@ const loadByK = k => draft && draft.loads.find(L => L.k === k);
 document.addEventListener('click', async e => {
   if(e.target.matches('.datepick input') && e.target.showPicker){ try{ e.target.showPicker(); }catch(_){} return; }
   const navb = e.target.closest('nav button');
-  if(navb){ tab = navb.dataset.tab; render(); window.scrollTo(0, 0); return; }
+  if(navb){ tab = navb.dataset.tab; freshIds.clear(); render(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-act]'); if(!b) return;
   const act = b.dataset.act, id = b.dataset.id, k = b.dataset.k, n = parseFloat(b.dataset.n);
   const L = k ? loadByK(k) : null;
@@ -1265,9 +1300,17 @@ document.addEventListener('click', async e => {
     case 'delFind': if(confirm('Delete this entry?')){ await softDelete('finds', id); draft = newDraft(); keepDraft(); render(); toast('Deleted'); } break;
     case 'more': histLimit += 100; render(); break;
     case 'histLoc': histLoc = id; histLimit = 60; render(); window.scrollTo(0, 0); break;
-    case 'addLoc': await saveRec('locations', {id: uid(), name: 'New location ' + (live('locations').length + 1), lat: null, lon: null, common: true}); render(); break;
+    case 'addLoc': case 'addSp': {
+      const rec = act === 'addLoc' ? {id: uid(), name: 'New location ' + (live('locations').length + 1), lat: null, lon: null, common: true}
+                                   : {id: uid(), name: 'New species', color: COLORS[live('species').length % COLORS.length]};
+      await saveRec(act === 'addLoc' ? 'locations' : 'species', rec);
+      freshIds.add(rec.id); openSecs.add(act === 'addLoc' ? 'loc' : 'sp'); render();
+      const inp = document.querySelector(`[data-field="${act === 'addLoc' ? 'loc' : 'sp'}.name"][data-id="${rec.id}"]`);
+      if(inp){ inp.scrollIntoView({block: 'center'}); inp.focus(); inp.select(); }
+      break;
+    }
+    case 'doneNew': freshIds.delete(id); render(); toast('Sorted into the list'); break;
     case 'addCont': await saveRec('containers', {id: uid(), name: 'New container', liters: 5}); render(); break;
-    case 'addSp': await saveRec('species', {id: uid(), name: 'New species', color: COLORS[live('species').length % COLORS.length]}); render(); break;
     case 'del': {
       const col = b.dataset.col; const r = byId(col, id);
       if(confirm(`Delete “${r.name}”? Logged entries keep their data.`)){ await softDelete(col, id); render(); }
@@ -1286,6 +1329,7 @@ document.addEventListener('click', async e => {
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
     case 'reload': location.reload(); break;
+    case 'pickDay': nowDate = b.dataset.n; render(); break;
     case 'saveRecord': {
       const grams = Math.round(parseFloat(String(recForm.grams).replace(',', '.').replace(/\s/g, '')));
       if(!recForm.sid){ toast('Pick the species'); break; }
