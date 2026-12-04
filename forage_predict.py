@@ -15,6 +15,49 @@ import threading
 import time
 import urllib.request
 
+import re
+from pathlib import Path
+
+# ---------------------------------------------------------------- languages (texts come from app/i18n/<lang>.js)
+_I18N = {}
+DEF_EN = {"def-s-chanterelle": "Chanterelle", "def-s-funnel-chanterelle": "Funnel chanterelle", "def-s-porcini-bolete": "Porcini / bolete",
+          "def-s-birch-bolete": "Birch bolete", "def-s-hedgehog": "Hedgehog", "def-s-black-trumpet": "Black trumpet", "def-s-milk-cap": "Milk cap",
+          "def-s-russula": "Russula", "def-c-small-basket": "Small basket", "def-c-large-basket": "Large basket", "def-c-large-box": "Large box",
+          "def-c-bag": "Bag", "def-c-imported-litres": "Litres (imported)", "def-l-other": "Other place"}
+
+
+def _dict(lang):
+    if lang == "en":
+        return {}
+    if lang not in _I18N:
+        d = {}
+        try:
+            src = (Path(__file__).resolve().parent / "app" / "i18n" / f"{lang}.js").read_text(encoding="utf-8")
+            pair = re.compile(r"""(['"])((?:\\.|(?!\1).)*)\1\s*:\s*(['"])((?:\\.|(?!\3).)*)\3""")
+            for m in pair.finditer(src):
+                un = lambda x: x.replace("\\'", "'").replace('\\"', '"')
+                d[un(m.group(2))] = un(m.group(4))
+        except OSError:
+            pass
+        _I18N[lang] = d
+    return _I18N[lang]
+
+
+def tr(lang, key, **v):
+    s = _dict(lang).get(key) or key
+    for k, x in v.items():
+        s = s.replace("{" + k + "}", str(x))
+    return s
+
+
+def disp_name(rec, lang):
+    if not rec:
+        return "?"
+    if lang != "en" and DEF_EN.get(rec.get("id")) == rec.get("name"):
+        return _dict(lang).get("name:" + rec["id"]) or rec.get("name", "?")
+    return rec.get("name", "?")
+
+
 DAILY = "daily=precipitation_sum,temperature_2m_mean,temperature_2m_max,temperature_2m_min&timezone=auto"
 OTHER_LOC = "def-l-other"
 
@@ -327,6 +370,26 @@ class Model:
                            "season": {**q(doys), "min": min(core), "max": max(core)}, "rain": q(rains), "temp": q(temps)}
         return P
 
+    def home_area(self):
+        """Mirrors homeArea() in app/index.html: home place (or the biggest cluster) and the place to look 'around'."""
+        locs = sorted((L for L in self.live_locs if has_coords(L) and L["id"] != OTHER_LOC), key=lambda L: (L.get("name", ""), L["id"]))
+        if not locs:
+            return {"center": None, "places": [], "around": None, "auto": True}
+        trips = {}
+        for f in self.finds:
+            trips[f.get("locationId")] = trips.get(f.get("locationId"), 0) + 1
+        home = next((L for L in self.live_locs if L.get("home") and has_coords(L) and L["id"] != OTHER_LOC), None)
+        center = home
+        if center is None:
+            best = -1
+            for L in locs:
+                sc = sum(1 + trips.get(o["id"], 0) for o in locs if km_between(L, o) <= 75)
+                if sc > best:
+                    best, center = sc, L
+        places = [o for o in locs if km_between(center, o) <= 75]
+        around = home or sorted(places, key=lambda L: (-trips.get(L["id"], 0), L.get("name", "")))[0]
+        return {"center": center, "places": places, "around": around, "auto": home is None}
+
     def bets(self, date):
         day = doy(date)
         out = []
@@ -370,9 +433,11 @@ def r1s(x):
 def life_facts(m):
     """Mirrors lifeFacts() in app/index.html."""
     out, sp, yr, loc, hit, big = [], {}, {}, {}, {}, None
-    name = lambda sid: (m.sp_by_id.get(sid) or {}).get("name", "?")
+    lang = getattr(m, "lang", "en")
+    L_ = lambda key, **v: tr(lang, key, **v)
+    name = lambda sid: disp_name(m.sp_by_id.get(sid), lang)
     color = lambda sid: (m.sp_by_id.get(sid) or {}).get("color") or "#888888"
-    lname = lambda lid: (m.locs.get(lid) or {}).get("name", "?")
+    lname = lambda lid: disp_name(m.locs.get(lid), lang)
     for f in m.finds:
         t = m.tally(f); tot = sum(t.values()); y = f["date"][:4]
         for sid, l in t.items():
@@ -386,21 +451,21 @@ def life_facts(m):
             big = (f, tot, t)
     if sp:
         top = sorted(sp, key=lambda k: (-sp[k]["l"], k))[0]
-        out.append({"color": color(top), "title": f"Most collected: {name(top)}",
-                    "sub": f"{math.floor(sp[top]['l'] + .5)} L in {sp[top]['n']} trips · {len(sp[top]['y'])} seasons"})
+        out.append({"color": color(top), "title": L_("Most collected: {species}", species=name(top)),
+                    "sub": L_("{l} L in {n} trips · {y} seasons", l=math.floor(sp[top]['l'] + .5), n=sp[top]['n'], y=len(sp[top]['y']))})
     if loc:
         top = sorted(loc, key=lambda k: (-loc[k], k))[0]
-        out.append({"color": "#7cc46b", "title": f"Most visited: {lname(top)}",
-                    "sub": f"{loc[top]} trips · finds on {math.floor(100 * hit.get(top, 0) / loc[top] + .5)}% of them"})
+        out.append({"color": "#7cc46b", "title": L_("Most visited: {place}", place=lname(top)),
+                    "sub": L_("{n} trips · finds on {pct}% of them", n=loc[top], pct=math.floor(100 * hit.get(top, 0) / loc[top] + .5))})
     if yr:
         top = sorted(yr, key=lambda k: (-yr[k]["l"], k))[0]
         if yr[top]["l"] > 0:
-            out.append({"color": "#e8a33d", "title": f"Best season: {top}", "sub": f"{math.floor(yr[top]['l'] + .5)} L in {yr[top]['n']} trips"})
+            out.append({"color": "#e8a33d", "title": L_("Best season: {year}", year=top), "sub": L_("{l} L in {n} trips", l=math.floor(yr[top]['l'] + .5), n=yr[top]['n'])})
     if big:
         f, tot, t = big
         main = sorted(t, key=lambda k: (-t[k], k))[0]
-        out.append({"color": color(main), "title": f"Biggest haul: {r1s(tot)} L",
-                    "sub": f"{fmt_date(f['date'])} · {lname(f.get('locationId'))} · mostly {name(main)}"})
+        out.append({"color": color(main), "title": L_("Biggest haul: {l} L", l=r1s(tot)),
+                    "sub": L_("{date} · {place} · mostly {species}", date=fmt_date(f['date']), place=lname(f.get('locationId')), species=name(main))})
     return out
 
 
@@ -413,15 +478,16 @@ def record_facts(m):
     for r in sorted(best.values(), key=lambda r: -r.get("grams", 0)):
         s = m.sp_by_id.get(r.get("speciesId")) or {}
         sub = " · ".join(x for x in [r.get("holder") or "", fmt_date(r["date"]) if r.get("date") else ""] if x)
-        out.append({"color": s.get("color") or "#888888", "title": f"🏆 {s.get('name', '?')} {fmt_g(r.get('grams', 0))} g", "sub": sub})
+        out.append({"color": s.get("color") or "#888888", "title": f"🏆 {disp_name(s, getattr(m, 'lang', 'en'))} {fmt_g(r.get('grams', 0))} g", "sub": sub})
     return out
 
 
 def build_slides(m, next_up, prof):
     slides = []
     if next_up:
-        slides.append({"color": next_up["color"], "title": f"Next up: {next_up['species']}",
-                       "sub": f"from about {next_up['from']} · in {next_up['inDays']} days"})
+        lang = getattr(m, "lang", "en")
+        slides.append({"color": next_up["color"], "title": tr(lang, "Next up: {species}", species=next_up['species']),
+                       "sub": tr(lang, "from about {from} · in {n} days", **{"from": next_up['from'], "n": next_up['inDays']})})
     A = life_facts(m) + record_facts(m)
     B = [{"color": p["color"], "title": p["species"], "sub": " · ".join(x for x in [p["season"], p["rain"], p["temp"]] if x)} for p in prof]
     for i in range(max(len(A), len(B))):
@@ -438,24 +504,26 @@ def jround(x):
     return math.floor(x + 0.5)
 
 
-def widget_summary(records, weather, n_bets=3, n_places=3):
+def widget_summary(records, weather, n_bets=3, n_places=3, lang="en"):
     m = Model(records, weather)
+    m.lang = lang
     today = dt.date.today().isoformat()
     bets = []
     for b in m.bets(today)[:n_bets]:
         s, pr = m.sp_by_id.get(b["sid"], {}), b["pr"]
-        why = [f"season {doy_label(pr['season']['p10'])}–{doy_label(pr['season']['p90'])}"]
+        L_ = lambda key, **v: tr(lang, key, **v)
+        why = [L_("season {from}–{to}", **{"from": doy_label(pr['season']['p10']), "to": doy_label(pr['season']['p90'])})]
         if b["ft"] and pr["rain"] and pr["rain"]["n"] >= 3:
-            why.append(f"rain {jround(b['ft']['rain'])} mm (usual {jround(pr['rain']['p25'])}–{jround(pr['rain']['p75'])})")
+            why.append(L_("rain {mm} mm", mm=jround(b['ft']['rain'])) + " " + L_("(usual {a}–{b})", a=jround(pr['rain']['p25']), b=jround(pr['rain']['p75'])))
         if b["ft"] and pr["temp"] and pr["temp"]["n"] >= 3:
-            why.append(f"{b['ft']['temp']:.1f} °C (usual {pr['temp']['p25']:.1f}–{pr['temp']['p75']:.1f})")
-        why.append(f"found here {b['hits']}/{b['trips']} trips" if b["trips"] else "no trips here yet")
+            why.append(f"{b['ft']['temp']:.1f} °C " + L_("(usual {a}–{b})", a=f"{pr['temp']['p25']:.1f}", b=f"{pr['temp']['p75']:.1f}"))
+        why.append(L_("found here {hits}/{trips} trips", hits=b['hits'], trips=b['trips']) if b["trips"] else L_("no trips here yet"))
         mark = lambda ok: "✓" if ok is True else "~" if ok == "near" else "✗" if ok is False else ""
         short = []
         if b["ft"]:
-            short += [f"rain {jround(b['ft']['rain'])} mm {mark(b['rok'])}".strip(), f"{b['ft']['temp']:.1f} °C {mark(b['tok'])}".strip()]
-        short.append(f"found {b['hits']}/{b['trips']}" if b["trips"] else "new place")
-        bets.append({"species": s.get("name", "?"), "color": s.get("color") or "#888888", "place": b["loc"].get("name", "?"),
+            short += [f"{L_('rain {mm} mm', mm=jround(b['ft']['rain']))} {mark(b['rok'])}".strip(), f"{b['ft']['temp']:.1f} °C {mark(b['tok'])}".strip()]
+        short.append(L_("found {hits}/{trips}", hits=b['hits'], trips=b['trips']) if b["trips"] else L_("new place"))
+        bets.append({"species": disp_name(s, lang), "color": s.get("color") or "#888888", "place": disp_name(b["loc"], lang),
                      "score": round(min(1, b["score"]), 3), "rainOk": b["rok"], "tempOk": b["tok"], "why": " · ".join(why),
                      "short": " · ".join(short)})
 
@@ -469,35 +537,31 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
     for L in top:
         ft = m.features(L["id"], today)
         fr = m.forecast_rain(L["id"], today, 7)
-        places.append({"name": L.get("name", "?"), "trips": trips.get(L["id"], 0),
+        places.append({"name": disp_name(L, lang), "trips": trips.get(L["id"], 0),
                        "rain14": None if not ft else jround(ft["rain"]),
                        "temp7": None if not ft else jround(ft["temp"] * 10) / 10,
                        "rainNext7": None if fr is None else jround(fr)})
 
-    # nothing in season: say what comes next (around the most-visited place)
+    # nothing in season: say what comes next (around the home place / most visited place nearby)
+    around = m.home_area()["around"]
     next_up = None
-    if not bets and top:
-        P, day = m.profiles(top[0]["id"]), doy(today)
-        best = None
-        for sid, pr in P.items():
-            if pr["n"] < 3:
-                continue
-            start = pr["season"]["p10"]
-            wait = (start - day) % 366
-            if best is None or wait < best[0]:
-                best = (wait, sid, start)
+    if not bets and around:
+        P, day = m.profiles(around["id"]), doy(today)
+        ups = sorted(((((pr["season"]["p10"] - day) % 366), sid, pr["season"]["p10"]) for sid, pr in P.items() if pr["n"] >= 3),
+                     key=lambda x: (x[0], x[1]))
+        best = ups[0] if ups else None
         if best:
             s = m.sp_by_id.get(best[1], {})
-            next_up = {"species": s.get("name", "?"), "color": s.get("color") or "#888888", "from": doy_label(best[2]),
+            next_up = {"species": disp_name(s, lang), "color": s.get("color") or "#888888", "from": doy_label(best[2]),
                        "inDays": math.floor(best[0] + .5)}
 
     # "what your log says" around the most-visited place (the phone widget cycles through these off-season)
     prof = []
-    if top:
-        P = m.profiles(top[0]["id"])
+    if around:
+        P = m.profiles(around["id"])
         for sid, pr in sorted(((k, v) for k, v in P.items() if v["near"]), key=lambda kv: kv[1]["season"]["p50"])[:12]:
             s = m.sp_by_id.get(sid, {})
-            prof.append({"species": s.get("name", "?"), "color": s.get("color") or "#888888",
+            prof.append({"species": disp_name(s, lang), "color": s.get("color") or "#888888",
                          "season": f"{doy_label(pr['season']['p10'])}–{doy_label(pr['season']['p90'])}",
                          "rain": f"{jround(pr['rain']['p25'])}–{jround(pr['rain']['p75'])} mm" if pr["rain"] and pr["rain"]["n"] >= 3 else "",
                          "temp": f"{pr['temp']['p25']:.1f}–{pr['temp']['p75']:.1f} °C" if pr["temp"] and pr["temp"]["n"] >= 3 else "",
@@ -505,5 +569,5 @@ def widget_summary(records, weather, n_bets=3, n_places=3):
 
     return {"date": today, "updated": time.strftime("%d.%m.%Y %H:%M"), "bets": bets, "places": places,
             "nextUp": next_up, "profiles": prof, "slides": [] if bets else build_slides(m, next_up, prof),
-            "around": top[0].get("name", "") if top else "",
+            "around": disp_name(around, lang) if around else "",
             "weather": weather.status, "source": "server"}

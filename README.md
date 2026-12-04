@@ -82,6 +82,14 @@ Then right-click the desktop → **Add Widgets…** → search **Forage Log** �
 
 The widget reads `http://localhost:8765/api/widget`, which needs no token from the computer itself; other devices still need the token.
 
+## Language
+
+Setup → *Language / Kieli*: Automatic (follows the phone or browser), English or Suomi. The Finnish texts are in `app/i18n/fi.js`: English on the left, Finnish on the right. The server and both widgets use the same file, so a correction there fixes everything. The built-in species, containers and "Other place" show their Finnish names until you rename them.
+
+## Home place
+
+Setup → Locations → **🏠 Set as home** on one place. The 7-day averages on the Now tab then use your places within about 75 km of home, and "what comes next" is worked out around it. Without a home place, the app picks the biggest cluster of your places by itself, so far-away trips don't skew the numbers.
+
 ## Record mushrooms
 
 At the very bottom of the Log tab, **🏆 Record mushroom** (folded away) logs a weighed mushroom: species, grams, who found it, and the date. History lists the records per species, and the phone widget shows them off in winter. They sync like everything else.

@@ -223,11 +223,13 @@ class Handler(SimpleHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             n_bets = max(1, min(10, int((qs.get("bets") or ["3"])[0])))
             n_places = max(1, min(10, int((qs.get("places") or ["3"])[0])))
-            key = (n_bets, n_places)
+            lang = (qs.get("lang") or ["en"])[0]
+            lang = lang if lang in ("en", "fi") else "en"
+            key = (n_bets, n_places, lang)
             t, k, cached = Handler._widget_cache
             if cached is None or k != key or time.time() - t > 60:
                 try:
-                    cached = forage_predict.widget_summary(self.store.snapshot(), self.weather, n_bets, n_places)
+                    cached = forage_predict.widget_summary(self.store.snapshot(), self.weather, n_bets, n_places, lang)
                 except Exception as e:
                     return self._json(500, {"error": f"could not work out the summary: {e}"})
                 Handler._widget_cache = (time.time(), key, cached)

@@ -19,6 +19,7 @@ public class ForageWidgetPlugin extends Plugin {
         if (summary != null) e.putString("summary", summary);
         e.putString("server", call.getString("server", ""));
         e.putString("token", call.getString("token", ""));
+        e.putString("lang", call.getString("lang", "en"));
         e.apply();
         ForageWidgetProvider.renderAll(ctx);
         call.resolve();

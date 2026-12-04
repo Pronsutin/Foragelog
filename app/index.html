@@ -186,6 +186,7 @@ td.n,th.n{text-align:right}
 <div id="toast"></div>
 <div id="sheet"></div>
 <input type="file" id="fileIn" hidden>
+<script src="i18n/fi.js"></script>
 <script>
 'use strict';
 /* ============ helpers ============ */
@@ -204,7 +205,7 @@ const p2 = n => String(n).padStart(2, '0');
 function fmtDate(s){ const [y,m,d] = s.split('-').map(Number); return `${p2(d)}.${p2(m)}.${y}`; }
 function fmtStamp(ms){ const d = new Date(ms); return `${p2(d.getDate())}.${p2(d.getMonth()+1)}.${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }
 const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-function fmtShort(s){ const [y,m,d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y,m-1,d)).getUTCDay()]} ${p2(d)}.${p2(m)}.`; }
+function fmtShort(s){ const [y,m,d] = s.split('-').map(Number); return `${t(DOW[new Date(Date.UTC(y,m-1,d)).getUTCDay()])} ${p2(d)}.${p2(m)}.`; }
 const isNum = v => typeof v === 'number' && isFinite(v);
 const r1 = v => Math.round(v*10)/10;
 function quant(arr, q){ const a = [...arr].sort((x,y)=>x-y); if(!a.length) return null; const p = (a.length-1)*q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi]-a[lo])*(p-lo); }
@@ -219,7 +220,7 @@ async function download(name, text, type='application/json'){
       const {Filesystem, Share} = window.Capacitor.Plugins;
       const r = await Filesystem.writeFile({path: name, data: text, directory: 'CACHE', encoding: 'utf8'});
       await Share.share({title: name, url: r.uri, dialogTitle: 'Save or send ' + name});
-    }catch(e){ if(!/cancel/i.test(e.message || '')) toast('Could not save: ' + (e.message || e)); }
+    }catch(e){ if(!/cancel/i.test(e.message || '')) toast(t('Could not save: {err}', {err: e.message || e})); }
     return;
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 500); }
@@ -311,7 +312,7 @@ const hasSpecies = (f, sid) => (tally(f)[sid] || 0) > 0;
 const isEmptyTrip = f => !Object.keys(tally(f)).length;
 function containerSummary(f){
   const cnt = {};
-  for(const L of loadsOf(f)){ const c = byId('containers', L.c); if(c && !c.system) cnt[c.name] = (cnt[c.name] || 0) + 1; }
+  for(const L of loadsOf(f)){ const c = byId('containers', L.c); if(c && !c.system){ const nm = dispName(c); cnt[nm] = (cnt[nm] || 0) + 1; } }
   return Object.entries(cnt).map(([n, k]) => (k > 1 ? k + '× ' : '') + n).join(', ');
 }
 
@@ -375,7 +376,7 @@ async function refreshWeather(force=false){
   if(wxBusy || !navigator.onLine) return;
   const locs = live('locations').filter(L => isNum(L.lat) && isNum(L.lon));
   if(!locs.length) return;
-  wxBusy = true; wxStatus = 'Updating weather…'; paintWx();
+  wxBusy = true; wxStatus = t('Updating weather…'); paintWx();
   const failed = [];
   for(const L of locs){
     const key = 'wx_' + L.id;
@@ -402,7 +403,7 @@ async function refreshWeather(force=false){
       if(earliest < '1950-01-01') earliest = '1950-01-01';
       for(let guard = 0; st.archFrom > earliest && guard < 80; guard++){
         const b = addDays(st.archFrom, -1); let a = addDays(b, -365); if(a < earliest) a = earliest;
-        wxStatus = `Fetching weather history for ${L.name}: ${a.slice(0,4)}…`; paintWx();
+        wxStatus = t('Fetching weather history for {place}: {year}…', {place: dispName(L), year: a.slice(0,4)}); paintWx();
         await fetchArchive(L, st, a, b);
         await setMeta(key, st);
       }
@@ -410,14 +411,14 @@ async function refreshWeather(force=false){
       await setMeta(key, st);
     }catch(e){
       console.warn('weather', L.name, e);
-      failed.push(L.name);
+      failed.push(dispName(L));
       st.err = e.message || String(e); st.errAt = Date.now();
       await setMeta(key, st);
     }
   }
   wxBusy = false;
   pushWidget();
-  wxStatus = failed.length ? `Weather failed for ${failed.join(', ')} – see Setup for the reason. Retrying hourly.` : 'Weather up to date.';
+  wxStatus = failed.length ? t('Weather failed for {places} – see Setup for the reason. Retrying hourly.', {places: failed.join(', ')}) : t('Weather up to date.');
   paintWx();
   if(['now','history','setup'].includes(tab) || (tab === 'log' && !document.activeElement?.matches('input,textarea'))) render();
 }
@@ -425,8 +426,8 @@ function paintWx(){ const el = document.getElementById('wxStatus'); if(el) el.te
 function wxInfo(L){
   if(!(isNum(L.lat) && isNum(L.lon))) return '<span class="muted">Add coordinates to get weather.</span>';
   const st = M['wx_' + L.id] || {};
-  if(st.err) return `<span class="warn">⚠ Weather failed: ${esc(st.err)}</span> <span class="muted">(${fmtStamp(st.errAt)})</span>`;
-  if(st.archFrom) return `<span class="muted">Weather ${fmtDate(st.archFrom)} → today</span>`;
+  if(st.err) return `<span class="warn">${t('⚠ Weather failed: {err}', {err: esc(st.err)})}</span> <span class="muted">(${fmtStamp(st.errAt)})</span>`;
+  if(st.archFrom) return `<span class="muted">${t('Weather {date} → today', {date: fmtDate(st.archFrom)})}</span>`;
   return '<span class="muted">Weather: waiting…</span>';
 }
 
@@ -484,6 +485,26 @@ function bandScore(v, q){
   const span = Math.max(1, q.p90 - q.p10), dist = v < q.p10 ? q.p10 - v : v - q.p90;
   return {s: Math.max(.05, .5 - .5 * dist / span), ok: false};
 }
+/* Home area: the places within ~75 km of your home place. Without a home place, the biggest
+   cluster of your places (where most places and trips are), so far-away trips don't skew averages.
+   "around" = home place, or the most visited place of that cluster. Same in forage_predict.py. */
+const homePlace = () => live('locations').find(L => L.home && hasCoords(L) && L.id !== OTHER_LOC) || null;
+function homeArea(){
+  const locs = live('locations').filter(L => hasCoords(L) && L.id !== OTHER_LOC).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  if(!locs.length) return {center: null, places: [], around: null, auto: true};
+  const trips = locUse(), home = homePlace();
+  let center = home;
+  if(!center){ let best = -1; for(const L of locs){ const sc = locs.filter(o => kmBetween(L, o) <= 75).reduce((a, o) => a + 1 + (trips[o.id] || 0), 0); if(sc > best){ best = sc; center = L; } } }
+  const places = locs.filter(o => kmBetween(center, o) <= 75);
+  const around = home || places.slice().sort((a, b) => (trips[b.id] || 0) - (trips[a.id] || 0) || a.name.localeCompare(b.name))[0];
+  return {center, places, around, auto: !home};
+}
+/* species coming up next around a place: [{sid, wait (days), from (day of year)}], soonest first */
+function upcoming(P, d){
+  return Object.entries(P).filter(([, pr]) => pr.n >= 3).map(([sid, pr]) => ({sid, wait: ((pr.season.p10 - d) % 366 + 366) % 366, from: pr.season.p10}))
+    .sort((a, b) => a.wait - b.wait || a.sid.localeCompare(b.sid));
+}
+
 /* best bets for a date: every (place, species) pair scored; the same in forage_predict.py */
 function computeBets(date, Pof){
   Pof = Pof || (() => { const c = {}; return id => c[id] || (c[id] = profiles(id)); })();
@@ -505,24 +526,23 @@ function computeBets(date, Pof){
   return bets.sort((a, b) => b.score - a.score);
 }
 /* what the phone's home-screen widget shows (same shape as the server's /api/widget) */
+const tr = (k, v) => t(k, v);
 const okMark = ok => ok === true ? '✓' : ok === 'near' ? '~' : ok === false ? '✗' : '';
 function widgetSummary(){
   const tdy = today(), Pc = {}, Pof = id => Pc[id] || (Pc[id] = profiles(id));
   const bets = computeBets(tdy, Pof).filter(b => b.score > .12).slice(0, 1).map(b => {
     const short = [];
-    if(b.ft) short.push(`rain ${Math.round(b.ft.rain)} mm ${okMark(b.rb.ok)}`.trim(), `${b.ft.temp.toFixed(1)} °C ${okMark(b.tb.ok)}`.trim());
-    short.push(b.trips ? `found ${b.hits}/${b.trips}` : 'new place');
-    return {species: spName(b.sid), color: spColor(b.sid), place: b.L.name, score: Math.round(Math.min(1, b.score) * 1000) / 1000, short: short.join(' · ')};
+    if(b.ft) short.push(`${t('rain {mm} mm', {mm: Math.round(b.ft.rain)})} ${okMark(b.rb.ok)}`.trim(), `${b.ft.temp.toFixed(1)} °C ${okMark(b.tb.ok)}`.trim());
+    short.push(b.trips ? t('found {hits}/{trips}', {hits: b.hits, trips: b.trips}) : t('new place'));
+    return {species: spName(b.sid), color: spColor(b.sid), place: dispName(b.L), score: Math.round(Math.min(1, b.score) * 1000) / 1000, short: short.join(' · ')};
   });
-  const trips = {}; for(const f of live('finds')) trips[f.locationId] = (trips[f.locationId] || 0) + 1;
-  const top = live('locations').filter(L => hasCoords(L) && L.id !== OTHER_LOC).sort((a, b) => (trips[b.id] || 0) - (trips[a.id] || 0) || a.name.localeCompare(b.name))[0];
+  const top = homeArea().around;
   let nextUp = null; const prof = [];
   if(top){
     const P = Pof(top.id), d = doy(tdy);
     if(!bets.length){
-      let best = null;
-      for(const [sid, pr] of Object.entries(P)){ if(pr.n < 3) continue; const wait = ((pr.season.p10 - d) % 366 + 366) % 366; if(!best || wait < best[0]) best = [wait, sid, pr.season.p10]; }
-      if(best) nextUp = {species: spName(best[1]), color: spColor(best[1]), from: doyLabel(best[2]), inDays: Math.round(best[0])};
+      const u = upcoming(P, d)[0];
+      if(u) nextUp = {species: spName(u.sid), color: spColor(u.sid), from: doyLabel(u.from), inDays: Math.round(u.wait)};
     }
     for(const [sid, pr] of Object.entries(P).filter(([, pr]) => pr.near).sort((a, b) => a[1].season.p50 - b[1].season.p50).slice(0, 12)){
       prof.push({species: spName(sid), color: spColor(sid), season: `${doyLabel(pr.season.p10)}–${doyLabel(pr.season.p90)}`,
@@ -530,7 +550,7 @@ function widgetSummary(){
         temp: pr.temp && pr.temp.n >= 3 ? `${pr.temp.p25.toFixed(1)}–${pr.temp.p75.toFixed(1)} °C` : '', n: pr.near});
     }
   }
-  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, slides: bets.length ? [] : buildSlides(nextUp, prof), around: top ? top.name : '', source: 'phone'};
+  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, slides: bets.length ? [] : buildSlides(nextUp, prof), around: top ? dispName(top) : '', source: 'phone'};
 }
 const fmtG = g => String(Math.round(g)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 /* life-long numbers from the log, for the off-season slideshow (same as forage_predict.py) */
@@ -545,12 +565,12 @@ function lifeFacts(){
     if(tot > 0 && (!big || tot > big.tot)) big = {f, tot, t};
   }
   const topSp = Object.keys(sp).sort((a, b) => sp[b].l - sp[a].l || a.localeCompare(b))[0];
-  if(topSp) out.push({color: spColor(topSp), title: `Most collected: ${spName(topSp)}`, sub: `${Math.round(sp[topSp].l)} L in ${sp[topSp].n} trips · ${sp[topSp].y.size} seasons`});
+  if(topSp) out.push({color: spColor(topSp), title: t('Most collected: {species}', {species: spName(topSp)}), sub: t('{l} L in {n} trips · {y} seasons', {l: Math.round(sp[topSp].l), n: sp[topSp].n, y: sp[topSp].y.size})});
   const topLoc = Object.keys(loc).sort((a, b) => loc[b] - loc[a] || a.localeCompare(b))[0];
-  if(topLoc) out.push({color: '#7cc46b', title: `Most visited: ${locName(topLoc)}`, sub: `${loc[topLoc]} trips · finds on ${Math.round(100 * (hit[topLoc] || 0) / loc[topLoc])}% of them`});
+  if(topLoc) out.push({color: '#7cc46b', title: t('Most visited: {place}', {place: locName(topLoc)}), sub: t('{n} trips · finds on {pct}% of them', {n: loc[topLoc], pct: Math.round(100 * (hit[topLoc] || 0) / loc[topLoc])})});
   const topY = Object.keys(yr).sort((a, b) => yr[b].l - yr[a].l || a.localeCompare(b))[0];
-  if(topY && yr[topY].l > 0) out.push({color: '#e8a33d', title: `Best season: ${topY}`, sub: `${Math.round(yr[topY].l)} L in ${yr[topY].n} trips`});
-  if(big){ const main = Object.keys(big.t).sort((a, b) => big.t[b] - big.t[a] || a.localeCompare(b))[0]; out.push({color: spColor(main), title: `Biggest haul: ${r1(big.tot)} L`, sub: `${fmtDate(big.f.date)} · ${locName(big.f.locationId)} · mostly ${spName(main)}`}); }
+  if(topY && yr[topY].l > 0) out.push({color: '#e8a33d', title: t('Best season: {year}', {year: topY}), sub: t('{l} L in {n} trips', {l: Math.round(yr[topY].l), n: yr[topY].n})});
+  if(big){ const main = Object.keys(big.t).sort((a, b) => big.t[b] - big.t[a] || a.localeCompare(b))[0]; out.push({color: spColor(main), title: t('Biggest haul: {l} L', {l: r1(big.tot)}), sub: t('{date} · {place} · mostly {species}', {date: fmtDate(big.f.date), place: locName(big.f.locationId), species: spName(main)})}); }
   return out;
 }
 function recordBest(){ const best = {}; for(const r of live('records')) if(!best[r.speciesId] || r.grams > best[r.speciesId].grams) best[r.speciesId] = r; return best; }
@@ -560,7 +580,7 @@ function recordFacts(){
 /* off-season slideshow: next up first, then facts/records and species profiles taking turns */
 function buildSlides(nextUp, prof){
   const slides = [];
-  if(nextUp) slides.push({color: nextUp.color, title: `Next up: ${nextUp.species}`, sub: `from about ${nextUp.from} · in ${nextUp.inDays} days`});
+  if(nextUp) slides.push({color: nextUp.color, title: t('Next up: {species}', {species: nextUp.species}), sub: t('from about {from} · in {n} days', {from: nextUp.from, n: nextUp.inDays})});
   const A = [...lifeFacts(), ...recordFacts()], B = prof.map(p => ({color: p.color, title: p.species, sub: [p.season, p.rain, p.temp].filter(Boolean).join(' · ')}));
   for(let i = 0; i < Math.max(A.length, B.length); i++){ if(A[i]) slides.push(A[i]); if(B[i]) slides.push(B[i]); }
   return slides;
@@ -572,7 +592,7 @@ function pushWidget(){   // Android app only: hand the summary to the home-scree
   widgetTimer = setTimeout(async () => {
     try{
       const C = window.Capacitor, W = (C.Plugins && C.Plugins.ForageWidget) || (C.registerPlugin && C.registerPlugin('ForageWidget'));
-      if(W) await W.update({summary: JSON.stringify(widgetSummary()), server: syncBase(), token: M.syncToken || ''});
+      if(W) await W.update({summary: JSON.stringify(widgetSummary()), server: syncBase(), token: M.syncToken || '', lang: LANG});
     }catch(e){ console.warn('widget', e); }
   }, 2500);
 }
@@ -607,7 +627,7 @@ async function sync(manual){
   if(!base){ syncState = {st:'off', msg:'local only'}; paintSync(); if(manual) toast('Set a sync server in Setup'); return; }
   if(syncing) return; syncing = true;
   syncState = {st:'busy', msg:'syncing…'}; paintSync();
-  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), manual ? 15000 : 6000);
+  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), manual ? 15000 : 6000);
   try{
     const body = JSON.stringify({device: M.me || '', records: Object.fromEntries(COLS.map(c => [c, S[c]]))});
     const r = await fetch(base + '/api/sync', {method:'POST', headers:{'Content-Type':'application/json', 'X-Forage-Token': M.syncToken || ''}, body, signal: ac.signal});
@@ -617,13 +637,13 @@ async function sync(manual){
     noteServer(js);
     const n = await mergeRecords(js.records);
     await setMeta('lastSync', Date.now());
-    syncState = {st:'ok', msg:'synced ' + fmtStamp(Date.now()).slice(11)};
-    if(manual) toast(n ? `Synced – ${n} update(s) received` : 'Synced ✓');
+    syncState = {st:'ok', msg: t('synced {time}', {time: fmtStamp(Date.now()).slice(11)})};
+    if(manual) toast(n ? t('Synced – {n} update(s) received', {n}) : t('Synced ✓'));
     if(n){ if(tab !== 'log') render(); refreshWeather(); pushWidget(); }
   }catch(e){
     syncState = {st:'err', msg: M.lastSync ? 'away from home' : 'not synced'};
-    if(manual) toast('Sync failed: ' + (e.name === 'AbortError' ? 'server not reachable' : e.message));
-  }finally{ clearTimeout(t); syncing = false; paintSync(); }
+    if(manual) toast(t('Sync failed: {err}', {err: e.name === 'AbortError' ? t('server not reachable') : e.message}));
+  }finally{ clearTimeout(timer); syncing = false; paintSync(); }
 }
 async function autodetectServer(){
   if(NATIVE || M.syncUrl !== undefined || !/^https?:$/.test(location.protocol)) return;
@@ -662,14 +682,49 @@ function speciesByUse(){
    Unset = automatic: the built-in ones, plus anything you've logged 3+ times. */
 function isCommon(s, cnt){ if(s.common != null) return s.common; return s.id.startsWith('def-s-') || ((cnt || spUse())[s.id] || 0) >= 3; }
 const OTHER_LOC = 'def-l-other';
+/* ---- languages ----
+   t('English text {n}', {n: 3}) gives the text in the chosen language (dictionaries in app/i18n/*.js).
+   Fixed text in the page is translated as it appears (see translateTree), so only text that is built
+   from parts needs t(). Names of the built-in species/containers/places follow the language until renamed. */
+const I18N = {fi: window.FORAGE_FI || {}};
+let LANG = 'en';
+function pickLang(){ const pref = M.lang || 'auto'; LANG = pref === 'auto' ? ((navigator.language || '').toLowerCase().startsWith('fi') ? 'fi' : 'en') : pref; document.documentElement.lang = LANG; }
+function t(key, vars){
+  let s = (LANG !== 'en' && I18N[LANG] && I18N[LANG][key]) || key;
+  if(vars) for(const [k, v] of Object.entries(vars)) s = s.split('{' + k + '}').join(v);
+  return s;
+}
+const DEF_EN = {'def-s-chanterelle':'Chanterelle','def-s-funnel-chanterelle':'Funnel chanterelle','def-s-porcini-bolete':'Porcini / bolete','def-s-birch-bolete':'Birch bolete','def-s-hedgehog':'Hedgehog','def-s-black-trumpet':'Black trumpet','def-s-milk-cap':'Milk cap','def-s-russula':'Russula',
+  'def-c-small-basket':'Small basket','def-c-large-basket':'Large basket','def-c-large-box':'Large box','def-c-bag':'Bag','def-c-imported-litres':'Litres (imported)','def-l-other':'Other place'};
+/* name to show: built-in records follow the language as long as nobody renamed them */
+function dispName(rec){ if(!rec) return '?'; if(LANG !== 'en' && DEF_EN[rec.id] === rec.name){ const x = (I18N[LANG] || {})['name:' + rec.id]; if(x) return x; } return rec.name; }
+/* translate fixed text in a part of the page (text nodes, placeholders, tooltips) */
+const TR_ATTRS = ['placeholder', 'title', 'aria-label'];
+function translateTree(root){
+  if(LANG === 'en' || !root) return;
+  const D = I18N[LANG] || {};
+  const doNode = n => {
+    const raw = n.nodeValue, key = raw.trim();
+    if(!key || !D[key] || D[key] === key) return;
+    const p = n.parentNode; if(p && (p.nodeName === 'TEXTAREA' || p.closest && p.closest('[data-notr]'))) return;
+    n.nodeValue = raw.replace(key, D[key]);
+  };
+  if(root.nodeType === 3){ doNode(root); return; }
+  if(root.nodeType !== 1) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while((n = w.nextNode())) doNode(n);
+  const els = [root, ...root.querySelectorAll('[placeholder],[title],[aria-label]')];
+  for(const el of els) for(const a of TR_ATTRS){ const v = el.getAttribute && el.getAttribute(a); if(v && D[v.trim()]) el.setAttribute(a, D[v.trim()]); }
+}
+new MutationObserver(muts => { if(LANG === 'en') return; for(const m of muts){ if(m.type === 'characterData') translateTree(m.target); else m.addedNodes.forEach(translateTree); } })
+  .observe(document.documentElement, {childList: true, subtree: true, characterData: true});
 function locUse(){ const cnt = {}; for(const f of live('finds')) cnt[f.locationId] = (cnt[f.locationId] || 0) + 1; return cnt; }
 /* unset = automatic: places with 3+ trips. "Other place" is always shown. */
 function isCommonLoc(L, cnt){ if(L.id === OTHER_LOC) return true; if(L.common != null) return L.common; return ((cnt || locUse())[L.id] || 0) >= 3; }
 let locSearch = null;  // {q}
 function locResultsHTML(){
   const q = fold(locSearch.q.trim()), cnt = locUse();
-  const list = locationsByUse().filter(L => !isCommonLoc(L, cnt) && L.id !== draft.locationId && (!q || fold(L.name).includes(q))).slice(0, 24);
-  let h = list.map(L => `<button class="chip" data-act="pickLoc" data-id="${L.id}">${esc(L.name)}</button>`).join('');
+  const list = locationsByUse().filter(L => !isCommonLoc(L, cnt) && L.id !== draft.locationId && (!q || fold(dispName(L)).includes(q))).slice(0, 24);
+  let h = list.map(L => `<button class="chip" data-act="pickLoc" data-id="${L.id}">${esc(dispName(L))}</button>`).join('');
   if(!h) h = `<span class="muted small">${q ? 'No match – add new places in Setup, or use “Other place”' : 'No other places'}</span>`;
   return h;
 }
@@ -683,10 +738,10 @@ let spSearch = null;   // {k: container key or 'paint', q: text}
 function spResultsHTML(){
   const k = spSearch.k, q = fold(spSearch.q.trim());
   const shown = new Set(spChipList().map(s => s.id));
-  const list = speciesByUse().filter(s => !shown.has(s.id) && (!q || fold(s.name).includes(q))).slice(0, 24);
-  let h = list.map(s => `<button class="chip" data-act="pickSp" data-k="${k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('');
-  const exact = live('species').some(s => fold(s.name) === q);
-  if(q && !exact) h += `<button class="chip add" data-act="newSp" data-k="${k}">+ Add “${esc(spSearch.q.trim())}”</button>`;
+  const list = speciesByUse().filter(s => !shown.has(s.id) && (!q || fold(dispName(s)).includes(q))).slice(0, 24);
+  let h = list.map(s => `<button class="chip" data-act="pickSp" data-k="${k}" data-id="${s.id}">${dot(s.id)}${esc(dispName(s))}</button>`).join('');
+  const exact = live('species').some(s => fold(dispName(s)) === q);
+  if(q && !exact) h += `<button class="chip add" data-act="newSp" data-k="${k}">${t('+ Add “{name}”', {name: esc(spSearch.q.trim())})}</button>`;
   if(!h) h = `<span class="muted small">${q ? 'No match' : 'All your species are already shown – type a name to add a new one'}</span>`;
   return h;
 }
@@ -703,9 +758,9 @@ function moreChipHTML(k){
   if(open) h = h + `</div><div class="spsearch"><input data-field="spq" data-k="${k}" value="${esc(spSearch.q)}" placeholder="Search or add a species…" autocomplete="off"><div class="chips" id="spres" style="margin-top:8px">${spResultsHTML()}</div>`;
   return h;
 }
-const spName = id => (byId('species', id) || {name:'?'}).name;
+const spName = id => dispName(byId('species', id));
 const spColor = id => (byId('species', id) || {}).color || '#888';
-const locName = id => (byId('locations', id) || {name:'?'}).name;
+const locName = id => dispName(byId('locations', id));
 /* ---- species patterns: a repeating texture drawn over the colour ---- */
 const PATTERNS = {
   none:   {name: 'Plain'},
@@ -834,7 +889,7 @@ function loadSumHTML(L){
 function loadHeadHTML(L){
   const c = byId('containers', L.c) || {name:'?', liters:0};
   const f = loadFill(L);
-  return `<div class="t"><b>${iconSVG(contIcon(c))}${esc(c.name)} <span class="muted small">${c.liters} L</span></b><span class="${f > 100 ? 'near' : ''}">${f ? f + '%' : ''}</span></div>${hbarHTML(L)}<div class="lsum">${loadSumHTML(L)}</div>`;
+  return `<div class="t"><b>${iconSVG(contIcon(c))}${esc(dispName(c))} <span class="muted small">${c.liters} L</span></b><span class="${f > 100 ? 'near' : ''}">${f ? f + '%' : ''}</span></div>${hbarHTML(L)}<div class="lsum">${loadSumHTML(L)}</div>`;
 }
 function jarInnerHTML(L){
   const order = Object.keys(L.mix).filter(s => s !== brush).concat(L.mix[brush] != null ? [brush] : []);
@@ -857,13 +912,13 @@ async function checkUpdate(force){
     const u = ver && asset ? {ver, url: asset.browser_download_url, page: js.html_url} : null;
     await setMeta('upd', u); await setMeta('updAt', Date.now());
     update = u && newerVer(u.ver, myVersion()) ? u : null;
-    if(force) toast(update ? `Version ${update.ver} is available` : 'You have the newest version');
+    if(force) toast(update ? t('Version {ver} is available', {ver: update.ver}) : t('You have the newest version'));
     if(update) render();
-  }catch(e){ if(force) toast('Could not check for updates: ' + e.message); }
+  }catch(e){ if(force) toast(t('Could not check for updates: {err}', {err: e.message})); }
 }
 function updateBanner(){
-  if(webUpdated()) return `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 Forage Log ${esc(server.version)} is ready</span><button class="btn small primary" data-act="reload">Reload</button></div></div>`;
-  return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>🍄 New version available (${update.ver})</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
+  if(webUpdated()) return `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>${t('🍄 Forage Log {ver} is ready', {ver: esc(server.version)})}</span><button class="btn small primary" data-act="reload">Reload</button></div></div>`;
+  return update ? `<div class="card" style="border:1px solid var(--acc)"><div class="row between"><span>${t('🍄 New version available ({ver})', {ver: update.ver})}</span><button class="btn small primary" data-act="getUpdate">Update</button></div></div>` : '';
 }
 
 function viewLog(){
@@ -878,24 +933,24 @@ function viewLog(){
   h += `<div class="row"><button class="btn small" data-act="dday" data-n="-1">‹</button><label class="datepick"><span class="btn">${fmtDate(draft.date)}</span><input type="date" data-field="draftDate" value="${draft.date}" max="${today()}" aria-label="date"></label><button class="btn small" data-act="dday" data-n="1">›</button>${draft.date === today() ? '<span class="muted small">today</span>' : ''}</div>`;
   h += `<h3 style="margin-top:14px">Where</h3>`;
   const lcnt = locUse(), shownLocs = locs.filter(l => isCommonLoc(l, lcnt) || l.id === draft.locationId), rareLocs = locs.length - shownLocs.length;
-  h += locs.length ? `<div class="chips">${shownLocs.map(l => `<button class="chip ${l.id === draft.locationId ? 'on' : ''}" data-act="pickLoc" data-id="${l.id}">${esc(l.name)}</button>`).join('')}${rareLocs ? `<button class="chip add ${locSearch ? 'on' : ''}" data-act="moreLoc">🔍 More… <span class="small">(${rareLocs})</span></button>` : ''}</div>${locSearch ? `<div class="spsearch"><input data-field="locq" value="${esc(locSearch.q)}" placeholder="Search places…" autocomplete="off"><div class="chips" id="locres" style="margin-top:8px">${locResultsHTML()}</div></div>` : ''}`
+  h += locs.length ? `<div class="chips">${shownLocs.map(l => `<button class="chip ${l.id === draft.locationId ? 'on' : ''}" data-act="pickLoc" data-id="${l.id}">${esc(dispName(l))}</button>`).join('')}${rareLocs ? `<button class="chip add ${locSearch ? 'on' : ''}" data-act="moreLoc">🔍 More… <span class="small">(${rareLocs})</span></button>` : ''}</div>${locSearch ? `<div class="spsearch"><input data-field="locq" value="${esc(locSearch.q)}" placeholder="Search places…" autocomplete="off"><div class="chips" id="locres" style="margin-top:8px">${locResultsHTML()}</div></div>` : ''}`
                    : `<div class="muted">No locations yet. <button class="btn small" data-act="goto" data-tab="setup">Add one in Setup</button></div>`;
-  if(ft) h += `<div class="wxline">🌧 ${r1(ft.rain)} mm in 14 days · 🌡 ${r1(ft.temp)} °C avg 7 days</div>`;
+  if(ft) h += `<div class="wxline">${t('🌧 {mm} mm in 14 days · 🌡 {c} °C avg 7 days', {mm: r1(ft.rain), c: r1(ft.temp)})}</div>`;
 
   h += `<div class="row between" style="margin-top:14px"><h3 style="margin:0">Containers</h3><div class="seg"><button class="${mode === 'list' ? 'on' : ''}" data-act="mode" data-m="list">List</button><button class="${mode === 'paint' ? 'on' : ''}" data-act="mode" data-m="paint">Paint</button></div></div>`;
 
   if(mode === 'paint'){
     if(!brush || !byId('species', brush) || byId('species', brush).deleted) brush = sp[0] ? sp[0].id : null;
     if(draft.loads.length){
-      h += `<div class="brushes"><div class="small muted" style="margin-bottom:6px">Pick a mushroom, then drag up in a container to fill it. Drag down to remove.</div><div class="chips">${sp.map(s => `<button class="chip ${s.id === brush ? 'on' : ''}" data-act="brush" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}${moreChipHTML('paint')}</div></div>`;
-      h += `<div class="jars">${draft.loads.map(L => { const c = byId('containers', L.c) || {name:'?', liters:0}; return `<div class="jarwrap"><div class="jar" data-k="${L.k}">${jarInnerHTML(L)}</div><div class="jlabel">${iconSVG(contIcon(c), 20)}<br>${esc(c.name)}<br><span class="muted">${c.liters} L</span><br><button data-act="clearLoad" data-k="${L.k}">clear</button><button data-act="rmLoad" data-k="${L.k}">✕</button></div></div>`; }).join('')}</div>`;
+      h += `<div class="brushes"><div class="small muted" style="margin-bottom:6px">Pick a mushroom, then drag up in a container to fill it. Drag down to remove.</div><div class="chips">${sp.map(s => `<button class="chip ${s.id === brush ? 'on' : ''}" data-act="brush" data-id="${s.id}">${dot(s.id)}${esc(dispName(s))}</button>`).join('')}${moreChipHTML('paint')}</div></div>`;
+      h += `<div class="jars">${draft.loads.map(L => { const c = byId('containers', L.c) || {name:'?', liters:0}; return `<div class="jarwrap"><div class="jar" data-k="${L.k}">${jarInnerHTML(L)}</div><div class="jlabel">${iconSVG(contIcon(c), 20)}<br>${esc(dispName(c))}<br><span class="muted">${c.liters} L</span><br><button data-act="clearLoad" data-k="${L.k}">clear</button><button data-act="rmLoad" data-k="${L.k}">✕</button></div></div>`; }).join('')}</div>`;
     }
   } else {
     for(const L of draft.loads){
       const open = draft.open === L.k;
       h += `<div class="load ${open ? 'open' : ''}" data-k="${L.k}"><div class="lhead" data-act="openLoad" data-k="${L.k}">${loadHeadHTML(L)}</div>`;
       if(open){
-        h += `<div class="lbody"><div class="chips" style="margin-top:10px">${sp.map(s => `<button class="chip ${L.mix[s.id] != null ? 'on' : ''}" data-act="toggleSp" data-k="${L.k}" data-id="${s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}${moreChipHTML(L.k)}</div>`;
+        h += `<div class="lbody"><div class="chips" style="margin-top:10px">${sp.map(s => `<button class="chip ${L.mix[s.id] != null ? 'on' : ''}" data-act="toggleSp" data-k="${L.k}" data-id="${s.id}">${dot(s.id)}${esc(dispName(s))}</button>`).join('')}${moreChipHTML(L.k)}</div>`;
         for(const [s, p] of Object.entries(L.mix)){
           h += `<div class="srow"><div class="top"><span>${dot(s)}${esc(spName(s))}</span><span class="row" style="gap:6px"><button class="btn small" data-act="rest" data-k="${L.k}" data-id="${s}" title="fill the rest of the container">Rest</button><span class="v" data-lbl="${L.k}|${s}">${p}%</span></span></div>
             <input type="range" min="0" max="${MAXP}" step="5" value="${p}" data-field="loadPct" data-k="${L.k}" data-id="${s}"></div>`;
@@ -905,7 +960,7 @@ function viewLog(){
       h += `</div>`;
     }
   }
-  h += `<div class="chips" style="margin-top:10px">${live('containers').filter(c => !c.system).map(c => `<button class="chip add" data-act="addLoad" data-id="${c.id}">+ ${iconSVG(contIcon(c))}${esc(c.name)}</button>`).join('')}${draft.loads.length ? `<button class="chip add" data-act="clearAll">Clear all</button>` : ''}</div>`;
+  h += `<div class="chips" style="margin-top:10px">${live('containers').filter(c => !c.system).map(c => `<button class="chip add" data-act="addLoad" data-id="${c.id}">+ ${iconSVG(contIcon(c))}${esc(dispName(c))}</button>`).join('')}${draft.loads.length ? `<button class="chip add" data-act="clearAll">Clear all</button>` : ''}</div>`;
   h += `<div class="totals" id="totals">${totalsHTML()}</div>`;
   const other = draft.locationId === OTHER_LOC;
   h += `<label class="f">${other ? '<b class="near">Where was this?</b> (Other place)' : 'Note'}</label><textarea data-field="draftNote" placeholder="${other ? 'e.g. roadside spruce forest near Lahti' : 'optional'}">${esc(draft.note)}</textarea>`;
@@ -920,12 +975,12 @@ let recForm = null;
 function recordFormHTML(){
   if(!recForm) recForm = {sid: '', grams: '', holder: M.me || '', date: today()};
   const best = recForm.sid && recordBest()[recForm.sid];
-  return `<details class="card sec" data-sec="rec" ${openSecs.has('rec') ? 'open' : ''}><summary><h3>🏆 Record mushroom</h3><span class="muted small">${live('records').length} logged <span class="chev">▸</span></span></summary><div style="margin-top:12px">
+  return `<details class="card sec" data-sec="rec" ${openSecs.has('rec') ? 'open' : ''}><summary><h3>🏆 Record mushroom</h3><span class="muted small">${t('{n} logged', {n: live('records').length})} <span class="chev">▸</span></span></summary><div style="margin-top:12px">
     <div class="small muted" style="margin-bottom:6px">Weighed a big one? Log it here. Records show up in History, and on the phone widget in winter.</div>
-    <label class="f">Species</label><select data-field="rec.sid"><option value="">Choose…</option>${speciesByUse().map(sp => `<option value="${sp.id}" ${sp.id === recForm.sid ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}</select>
+    <label class="f">Species</label><select data-field="rec.sid"><option value="">Choose…</option>${speciesByUse().map(sp => `<option value="${sp.id}" ${sp.id === recForm.sid ? 'selected' : ''}>${esc(dispName(sp))}</option>`).join('')}</select>
     ${best ? `<div class="small muted" style="margin-top:4px">Record to beat: <b>${fmtG(best.grams)} g</b>${best.holder ? ` (${esc(best.holder)})` : ''}</div>` : ''}
     <div class="grid2"><div><label class="f">Weight (g)</label><input inputmode="numeric" data-field="rec.grams" value="${esc(recForm.grams)}" placeholder="e.g. 640"></div><div><label class="f">Found by</label><input data-field="rec.holder" value="${esc(recForm.holder)}"></div></div>
-    <label class="f">Date</label><label class="datepick"><span class="btn">${fmtDate(recForm.date)}</span><input type="date" data-field="rec.date" value="${recForm.date}" max="${today()}" aria-label="date"></label>
+    <label class="f">Date</label><label class="datepick" style="margin-top:5px"><span class="btn">${fmtDate(recForm.date)}</span><input type="date" data-field="rec.date" value="${recForm.date}" max="${today()}" aria-label="date"></label>
     <button class="btn primary" style="width:100%;margin-top:12px" data-act="saveRecord">Save record</button></div></details>`;
 }
 function paintLoadBits(L){ // update one container's visuals without re-rendering (smooth dragging)
@@ -942,7 +997,7 @@ function findItem(f){
   return `<div class="item"><div class="row between"><b>${fmtDate(f.date)} · ${esc(locName(f.locationId))}</b>
     <button class="btn small ghost" data-act="editFind" data-id="${f.id}">Edit</button></div>
     <div class="small">${parts || '<span class="muted">nothing found</span>'}</div>
-    <div class="small muted">${[cont, ft ? `🌧 ${Math.round(ft.rain)} mm/14 d · 🌡 ${r1(ft.temp)} °C` : '', f.by ? esc(f.by) : '', f.note ? esc(f.note) : ''].filter(Boolean).join(' · ')}</div></div>`;
+    <div class="small muted">${[cont, ft ? `🌧 ${Math.round(ft.rain)} mm/14 d · 🌡 ${r1(ft.temp)} °C` : '', f.by ? esc(f.by) : '', f.note ? `<span data-notr>${esc(f.note)}</span>` : ''].filter(Boolean).join(' · ')}</div></div>`;
 }
 
 /* ---------- NOW ---------- */
@@ -952,28 +1007,38 @@ function viewNow(){
   const locs = live('locations');
   const Pc = {}; const Pof = id => Pc[id] || (Pc[id] = profiles(id));
   const okLoc = id => { const L = id && byId('locations', id); return L && !L.deleted && hasCoords(L); };
-  if(!okLoc(profLoc)) profLoc = okLoc(M.lastLoc) ? M.lastLoc : ((locs.find(hasCoords) || {}).id || null);
+  const area = homeArea();
+  if(!okLoc(profLoc)) profLoc = area.around ? area.around.id : ((locs.find(hasCoords) || {}).id || null);
   if(nowDate < tdy || nowDate > addDays(tdy, 6)) nowDate = tdy;
-  let h = `<div class="card"><h2 style="margin:0">What to look for</h2><div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
-  if(!locs.length) return h + `<div class="card empty">Add locations with coordinates in Setup and the weather is collected automatically.</div>`;
+  let h = '';
+  if(!locs.length) return `<div class="card empty">Add locations with coordinates in Setup and the weather is collected automatically.</div>`;
 
   const bets = computeBets(tdy, Pof);
   const cls = ok => ok === 'near' ? 'near' : ok ? 'ok' : 'no';
   h += `<div class="card"><h3>Best bets today</h3>`;
   const top = bets.filter(b => b.score > .12).slice(0, 10);
-  if(!top.length) h += `<div class="muted">${locs.some(L => Object.values(Pof(L.id)).some(p => p.n >= 3)) ? 'Nothing in season according to your log.' : 'Log at least 3 finds of a species to get suggestions. Importing your old logbook (Setup → Import CSV) gets you there immediately.'}</div>`;
+  if(!top.length){
+    const up = area.around ? upcoming(Pof(area.around.id), doy(tdy)).slice(0, 3) : [];
+    if(up.length){
+      h += `<div class="muted" style="margin-bottom:6px">${t('Nothing in season right now.')}</div>`;
+      h += `<div class="small" style="font-weight:650;color:var(--acc);margin:4px 0 2px">${t('Next up')}</div>`;
+      up.forEach(u => { h += `<div class="bet"><div><b>${dot(u.sid)}${esc(spName(u.sid))}</b><div class="why">${t('from about {from} · in {n} days', {from: doyLabel(u.from), n: Math.round(u.wait)})}</div></div></div>`; });
+      h += `<div class="small muted" style="margin-top:6px">${t('Around {place}, from the start of each species\' usual season in your log.', {place: esc(dispName(area.around))})}</div>`;
+    }
+    else h += `<div class="muted">${locs.some(L => Object.values(Pof(L.id)).some(p => p.n >= 3)) ? 'Nothing in season according to your log.' : 'Log at least 3 finds of a species to get suggestions. Importing your old logbook (Setup → Import CSV) gets you there immediately.'}</div>`;
+  }
   for(const b of top){
     const rg = b.pr.rain, tg = b.pr.temp, s = b.pr.season;
-    const why = [`season ${doyLabel(s.p10)}–${doyLabel(s.p90)}`];
-    if(b.ft && rg && rg.n >= 3) why.push(`<span class="${cls(b.rb.ok)}">rain ${Math.round(b.ft.rain)} mm</span> (usual ${Math.round(rg.p25)}–${Math.round(rg.p75)})`);
-    if(b.ft && tg && tg.n >= 3) why.push(`<span class="${cls(b.tb.ok)}">${r1(b.ft.temp)} °C</span> (usual ${r1(tg.p25)}–${r1(tg.p75)})`);
-    why.push(b.trips ? `found here ${b.hits}/${b.trips} trips` : 'no trips here yet');
-    h += `<div class="bet"><div class="meter"><i style="width:${Math.round(Math.min(1, b.score) * 100)}%"></i></div><div><b>${dot(b.sid)}${esc(spName(b.sid))}</b> at <b>${esc(b.L.name)}</b><div class="why">${why.join(' · ')}</div></div></div>`;
+    const why = [t('season {from}–{to}', {from: doyLabel(s.p10), to: doyLabel(s.p90)})];
+    if(b.ft && rg && rg.n >= 3) why.push(`<span class="${cls(b.rb.ok)}">${t('rain {mm} mm', {mm: Math.round(b.ft.rain)})}</span> ${t('(usual {a}–{b})', {a: Math.round(rg.p25), b: Math.round(rg.p75)})}`);
+    if(b.ft && tg && tg.n >= 3) why.push(`<span class="${cls(b.tb.ok)}">${r1(b.ft.temp)} °C</span> ${t('(usual {a}–{b})', {a: r1(tg.p25), b: r1(tg.p75)})}`);
+    why.push(b.trips ? t('found here {hits}/{trips} trips', {hits: b.hits, trips: b.trips}) : t('no trips here yet'));
+    h += `<div class="bet"><div class="meter"><i style="width:${Math.round(Math.min(1, b.score) * 100)}%"></i></div><div><b>${dot(b.sid)}${esc(spName(b.sid))}</b> ${t('at')} <b>${esc(dispName(b.L))}</b><div class="why">${why.join(' · ')}</div></div></div>`;
   }
   h += `<div class="small muted" style="margin-top:8px">Based only on your own log: time of year, rain over the previous 14 days and mean temperature over the previous 7 days, compared with the conditions when you found each species. Finds near the location count fully, finds far away (another climate) count very little. <span class="ok">Green</span> = typical, <span class="near">amber</span> = unusual but seen before, <span class="no">red</span> = outside what you've seen.</div></div>`;
 
   // the week ahead: one square per day; tap a day to see it place by place below
-  const wxLocs = locs.filter(hasCoords);
+  const wxLocs = area.places;
   const fmtRain = p => p < 9.95 ? p.toFixed(1) : String(Math.round(p));
   const dayBets = {};
   h += `<div class="card"><h3>Next 7 days</h3><div class="week">`;
@@ -981,15 +1046,16 @@ function viewNow(){
     const d = addDays(tdy, i), [y, m, dd] = d.split('-').map(Number);
     const xs = wxLocs.map(L => (W[L.id] || {})[d]).filter(Boolean);
     const ps = xs.filter(x => x.p != null).map(x => x.p), ts = xs.filter(x => x.t != null).map(x => x.t);
-    const p = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null, t = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null;
+    const p = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null, tmp = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null;
     const db = dayBets[d] = computeBets(d, Pof).filter(b => b.score > .12);
     const best = db[0];
     h += `<button class="day ${d === nowDate ? 'on' : ''}" data-act="pickDay" data-n="${d}">
-      <span class="dw">${i === 0 ? 'Today' : DOW[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]}</span><span class="dd">${dd}.${m}.</span>
-      <span class="dr">${p != null ? fmtRain(p) + '<small> mm</small>' : '–'}</span><span class="dt">${t != null ? Math.round(t) + '°' : '–'}</span>
+      <span class="dw">${i === 0 ? t('Today') : t(DOW[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()])}</span><span class="dd">${dd}.${m}.</span>
+      <span class="dr">${p != null ? fmtRain(p) + '<small> mm</small>' : '–'}</span><span class="dt">${tmp != null ? Math.round(tmp) + '°' : '–'}</span>
       <span class="db">${best ? `<i style="${spBg(best.sid, .6)};opacity:${(.35 + .65 * Math.min(1, best.score)).toFixed(2)}" title="${esc(spName(best.sid))}"></i>` : ''}</span></button>`;
   }
-  h += `</div><div class="small muted" style="margin-top:8px">Rain and temperature for each day, averaged over your places. The dot is that day's best bet; the stronger it looks, the better the bet. Tap a day to see it place by place.</div></div>`;
+  h += `</div><div class="small muted" style="margin-top:8px">${area.center ? t('Rain and temperature for each day, averaged over {n} places around {place}{how}.', {n: wxLocs.length, place: esc(dispName(area.center)), how: area.auto ? t(' (your biggest cluster of places – set a home place in Setup to choose)') : ''}) : ''} ${t("The dot is that day's best bet; the stronger it looks, the better the bet. Tap a day to see it place by place.")}</div>
+    <div class="small muted" id="wxStatus" style="margin-top:6px"></div></div>`;
 
   // conditions on the chosen day, place by place
   const sel = nowDate, selBets = dayBets[sel] || [];
@@ -999,20 +1065,20 @@ function viewNow(){
     const st = M['wx_' + L.id] || {};
     const cell = v => v != null ? v : (st.err ? '<span class="warn">⚠</span>' : '…');
     const best = selBets.find(b => b.L.id === L.id);
-    const nameCell = `${esc(L.name)}${best ? `<div class="small">${dot(best.sid)}${esc(spName(best.sid))}</div>` : ''}`;
+    const nameCell = `${esc(dispName(L))}${best ? `<div class="small">${dot(best.sid)}${esc(spName(best.sid))}</div>` : ''}`;
     h += `<tr><td>${nameCell}</td>${!hasCoords(L) ? '<td colspan="3" class="n muted">no coordinates</td>' : `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(dayx && dayx.p != null ? fmtRain(dayx.p) + ' mm' : null)}${dayx && dayx.t != null ? `<div class="small muted">${Math.round(dayx.t)} °C</div>` : ''}</td>`}</tr>`;
   }
   h += `</table><div class="small muted" style="margin-top:6px">Rain over the 14 days and mean temperature over the 7 days up to that day, the weather on the day itself, and each place's best bet that day.</div></div>`;
 
   const P = Pof(profLoc);
   const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => P[a].season.p50 - P[b].season.p50);
-  h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.filter(hasCoords).map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>around ${esc(L.name)}</option>`).join('')}</select></div>`;
-  if(!ids.length) h += `<div class="muted">No finds within ~200 km of ${esc(locName(profLoc))} yet.</div></div>`;
+  h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.filter(hasCoords).map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>${t('around {place}', {place: esc(dispName(L))})}</option>`).join('')}</select></div>`;
+  if(!ids.length) h += `<div class="muted">${t('No finds within ~200 km of {place} yet.', {place: esc(locName(profLoc))})}</div></div>`;
   if(ids.length){
     h += `<table class="prof"><tr><th>Species</th><th>Season</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th></tr>`;
     for(const id of ids){
       const p = P[id];
-      h += `<tr><td>${dot(id)}${esc(spName(id))}<div class="muted small">${p.near} finds${p.far ? ` <span title="far away, count little">(+${p.far} far)</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">peak ~${doyLabel(p.season.p50)}</span></td>
+      h += `<tr><td>${dot(id)}${esc(spName(id))}<div class="muted small">${t('{n} finds', {n: p.near})}${p.far ? ` <span title="far away, count little">${t('(+{n} far)', {n: p.far})}</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">${t('peak ~{date}', {date: doyLabel(p.season.p50)})}</span></td>
         <td class="n">${p.rain && p.rain.n >= 3 ? Math.round(p.rain.p25) + '–' + Math.round(p.rain.p75) + ' mm' : '<span class="muted">–</span>'}</td><td class="n">${p.temp && p.temp.n >= 3 ? r1(p.temp.p25) + '–' + r1(p.temp.p75) + ' °C' : '<span class="muted">–</span>'}</td></tr>`;
     }
     h += `</table><div class="small muted" style="margin-top:6px">Ranges are the middle half of your finds (25th–75th percentile).</div></div>`;
@@ -1026,7 +1092,7 @@ function recordsCardHTML(){
   const best = recordBest(), bySp = {};
   for(const r of recs) (bySp[r.speciesId] = bySp[r.speciesId] || []).push(r);
   const order = Object.keys(bySp).sort((a, b) => best[b].grams - best[a].grams);
-  let h = `<details class="card sec" data-sec="recs" ${openSecs.has('recs') ? 'open' : ''}><summary><h3>🏆 Records</h3><span class="muted small">${order.length} species <span class="chev">▸</span></span></summary><div class="list" style="margin-top:8px">`;
+  let h = `<details class="card sec" data-sec="recs" ${openSecs.has('recs') ? 'open' : ''}><summary><h3>🏆 Records</h3><span class="muted small">${t('{n} species', {n: order.length})} <span class="chev">▸</span></span></summary><div class="list" style="margin-top:8px">`;
   for(const sid of order){
     const list = bySp[sid].sort((a, b) => b.grams - a.grams);
     h += `<div class="item"><div class="row between"><b>${dot(sid)}${esc(spName(sid))}</b><b>${fmtG(list[0].grams)} g</b></div>`;
@@ -1045,14 +1111,14 @@ function viewHistory(){
   if(histSpecies !== 'all') fs = fs.filter(f => hasSpecies(f, histSpecies));
   fs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
   const usedLocs = live('locations').filter(L => all.some(f => f.locationId === L.id)).sort((a, b) => a.name.localeCompare(b.name));
-  let h = recordsCardHTML() + `<div class="card"><div class="grid3"><select data-field="histLoc"><option value="all">All places</option>${usedLocs.map(L => `<option value="${L.id}" ${L.id === histLoc ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><select data-field="histYear"><option value="all">All years</option>${years.map(y => `<option ${y === histYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
-    <select data-field="histSpecies"><option value="all">All species</option>${live('species').map(s => `<option value="${s.id}" ${s.id === histSpecies ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div></div>`;
+  let h = recordsCardHTML() + `<div class="card"><div class="grid3"><select data-field="histLoc"><option value="all">All places</option>${usedLocs.map(L => `<option value="${L.id}" ${L.id === histLoc ? 'selected' : ''}>${esc(dispName(L))}</option>`).join('')}</select><select data-field="histYear"><option value="all">All years</option>${years.map(y => `<option ${y === histYear ? 'selected' : ''}>${y}</option>`).join('')}</select>
+    <select data-field="histSpecies"><option value="all">All species</option>${live('species').map(s => `<option value="${s.id}" ${s.id === histSpecies ? 'selected' : ''}>${esc(dispName(s))}</option>`).join('')}</select></div></div>`;
   h += histLoc === 'all' ? placesCard(inYear) : placeCard(histLoc, inYear.filter(f => f.locationId === histLoc));
 
   const tot = {};
   for(const f of fs){ const t = tally(f); for(const [s, l] of Object.entries(t)){ tot[s] = tot[s] || {l:0, n:0, w:{}}; tot[s].l += l; tot[s].n++; const wk = Math.floor((doy(f.date) - 1) / 7); tot[s].w[wk] = (tot[s].w[wk] || 0) + l; } }
   const empty = fs.filter(isEmptyTrip).length;
-  h += `<div class="card"><h3>Totals</h3><div class="small muted" style="margin-bottom:6px">${fs.length} trips${histSpecies === 'all' ? `, ${empty} came home empty` : ''}</div>`;
+  h += `<div class="card"><h3>Totals</h3><div class="small muted" style="margin-bottom:6px">${t('{n} trips', {n: fs.length})}${histSpecies === 'all' ? t(', {n} came home empty', {n: empty}) : ''}</div>`;
   const ids = Object.keys(tot).sort((a, b) => tot[b].l - tot[a].l);
   if(ids.length){
     let wmin = 52, wmax = 0; for(const id of ids) for(const w of Object.keys(tot[id].w)){ wmin = Math.min(wmin, +w); wmax = Math.max(wmax, +w); }
@@ -1060,11 +1126,11 @@ function viewHistory(){
     for(const id of ids){
       const t = tot[id]; const mx = Math.max(...Object.values(t.w));
       let bars = ''; for(let w = wmin; w <= wmax; w++) bars += `<i style="height:${Math.round(100 * (t.w[w] || 0) / mx)}%;${spBg(id)}"></i>`;
-      h += `<div style="margin:10px 0 4px"><div class="row between"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${t.n} trips</span></div><div class="season">${bars}</div><div class="axis"><span>${doyLabel(wmin * 7 + 1)}</span><span>${doyLabel(wmax * 7 + 7)}</span></div></div>`;
+      h += `<div style="margin:10px 0 4px"><div class="row between"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${tr('{n} trips', {n: t.n})}</span></div><div class="season">${bars}</div><div class="axis"><span>${doyLabel(wmin * 7 + 1)}</span><span>${doyLabel(wmax * 7 + 7)}</span></div></div>`;
     }
   }
   h += `</div>`;
-  h += `<div class="card"><h3>Entries</h3><div class="list">${fs.slice(0, histLimit).map(findItem).join('')}</div>${fs.length > histLimit ? `<button class="btn" style="width:100%;margin-top:8px" data-act="more">Show more (${fs.length - histLimit})</button>` : ''}</div>`;
+  h += `<div class="card"><h3>Entries</h3><div class="list">${fs.slice(0, histLimit).map(findItem).join('')}</div>${fs.length > histLimit ? `<button class="btn" style="width:100%;margin-top:8px" data-act="more">${t('Show more ({n})', {n: fs.length - histLimit})}</button>` : ''}</div>`;
   return h;
 }
 
@@ -1087,10 +1153,10 @@ function placesCard(trips){
 /* one place: hit rate per species, and the weather on good vs empty trips */
 function placeCard(locId, trips){
   const L = byId('locations', locId);
-  let h = `<div class="card"><div class="row between"><h3 style="margin:0">${esc(L.name)}</h3><button class="btn small ghost" data-act="histLoc" data-id="all">All places</button></div>`;
+  let h = `<div class="card"><div class="row between"><h3 style="margin:0">${esc(dispName(L))}</h3><button class="btn small ghost" data-act="histLoc" data-id="all">All places</button></div>`;
   if(!trips.length) return h + `<div class="muted" style="margin-top:8px">No trips here in this period.</div></div>`;
   const ok = trips.filter(f => !isEmptyTrip(f));
-  h += `<div class="small muted" style="margin:6px 0 8px">${trips.length} trips · ${ok.length} with finds · ${r1(ok.reduce((s, f) => s + Object.values(tally(f)).reduce((a, b) => a + b, 0), 0) / Math.max(1, ok.length))} L per good trip</div>`;
+  h += `<div class="small muted" style="margin:6px 0 8px">${t('{n} trips · {k} with finds · {l} L per good trip', {n: trips.length, k: ok.length, l: r1(ok.reduce((s, f) => s + Object.values(tally(f)).reduce((a, b) => a + b, 0), 0) / Math.max(1, ok.length))})}</div>`;
   const sp = topSpecies(trips, 99);
   if(sp.length){
     h += `<table><tr><th>Species</th><th class="n">Found on</th><th>Usually</th></tr>`;
@@ -1105,8 +1171,8 @@ function placeCard(locId, trips){
   const good = cond(ok), bad = cond(trips.filter(isEmptyTrip));
   if(good || bad){
     h += `<div class="small" style="margin-top:10px"><b>Weather before trips</b> <span class="muted">(median, 14 d rain · 7 d temp)</span>`;
-    if(good) h += `<div><span class="ok">With finds:</span> ${Math.round(good.rain)} mm · ${r1(good.temp)} °C <span class="muted">(${good.n} trips)</span></div>`;
-    if(bad) h += `<div><span class="no">Empty:</span> ${Math.round(bad.rain)} mm · ${r1(bad.temp)} °C <span class="muted">(${bad.n} trips)</span></div>`;
+    if(good) h += `<div><span class="ok">With finds:</span> ${Math.round(good.rain)} mm · ${r1(good.temp)} °C <span class="muted">(${t('{n} trips', {n: good.n})})</span></div>`;
+    if(bad) h += `<div><span class="no">Empty:</span> ${Math.round(bad.rain)} mm · ${r1(bad.temp)} °C <span class="muted">(${t('{n} trips', {n: bad.n})})</span></div>`;
     h += `</div>`;
   }
   return h + `</div>`;
@@ -1135,7 +1201,7 @@ function paintSheet(full){
   if(full){
     const what = {color: 'Colour', c2: (lookOf(cedit.id).grad === 'glow' ? 'Centre' : 'Edge') + ' colour', ink: 'Marks colour'}[cedit.k];
     el.innerHTML = `<div class="back" data-act="colorCancel"></div><div class="box">
-      <div class="row between"><b>${esc(spName(cedit.id))} · ${what}</b><button class="btn small ghost" data-act="colorCancel">✕</button></div>
+      <div class="row between"><b>${esc(spName(cedit.id))} · ${t(what)}</b><button class="btn small ghost" data-act="colorCancel">✕</button></div>
       <div class="cmp"><span class="old" data-act="colorRevert" title="tap to go back"></span><span class="now"></span></div>
       <div class="csl"><div class="top"><span>Hue</span><span data-v="h"></span></div><input type="range" min="0" max="360" step="1" data-field="ced" data-k="h"></div>
       <div class="csl"><div class="top"><span>Saturation <span class="small">(grey ⟷ vivid)</span></span><span data-v="s"></span></div><input type="range" min="0" max="100" step="1" data-field="ced" data-k="s"></div>
@@ -1145,8 +1211,8 @@ function paintSheet(full){
     el.className = 'show';
   }
   const old = el.querySelector('.cmp .old'), now = el.querySelector('.cmp .now');
-  old.style.background = cedit.orig; old.style.color = txt(cedit.orig); old.textContent = 'before';
-  now.style.background = hex; now.style.color = txt(hex); now.textContent = 'new ' + hex;
+  old.style.background = cedit.orig; old.style.color = txt(cedit.orig); old.textContent = t('before');
+  now.style.background = hex; now.style.color = txt(hex); now.textContent = t('new {hex}', {hex});
   const set = (k, track, v, label) => { const r = el.querySelector(`input[data-k=${k}]`); r.style.background = track; if(full || document.activeElement !== r) r.value = v; el.querySelector(`[data-v=${k}]`).textContent = label; };
   set('h', hueTrack, H, H + '°'); set('s', satTrack, S, S + '%'); set('l', litTrack, L, L + '%');
 }
@@ -1165,7 +1231,7 @@ function lookRowHTML(s){
     <span class="lookprev"><span class="pd" style="${spBg(s.id)}"></span><span class="pb" style="${spBg(s.id)}"></span></span>
     <button class="pick" data-act="colorOpen" data-id="${s.id}" data-k="color" title="Change colour"><span class="cdot" style="background:${s.color || '#e8a33d'}"></span><span>Colour</span></button>
     <label class="pick patpick" title="Change pattern"><span class="pframe" style="${patSample(pat, look)}"></span><select data-field="sp.pattern" data-id="${s.id}">${Object.entries(PATTERNS).map(([k, P]) => `<option value="${k}" ${k === pat ? 'selected' : ''}>${P.name}</option>`).join('')}<option value="custom" ${pat === 'custom' ? 'selected' : ''}>Draw your own…</option></select></label>
-    <span class="grow"></span><button class="btn small ${open ? 'primary' : 'ghost'}" data-act="lookMore" data-id="${s.id}" title="more options">🎨 More${fancy && !open ? ' •' : ''}</button></div>`;
+    <span class="grow"></span><button class="btn small ${open ? 'primary' : 'ghost'}" data-act="lookMore" data-id="${s.id}" title="more options"><span>🎨 More</span>${fancy && !open ? ' •' : ''}</button></div>`;
   if(open) h += lookPanelHTML(s);
   return h;
 }
@@ -1188,7 +1254,7 @@ function lookPanelHTML(s){
   if(pat === 'custom'){
     const pix = String(look.pix || '').padEnd(64, '0');
     h += `<div class="lp" style="align-items:flex-start"><span class="lpl">Your pattern<br><span class="muted small" style="font-weight:400">tap squares; it repeats in every direction</span></span>
-      <div><div class="pixgrid">${[...pix].map((v, i) => `<button class="${v === '1' ? 'on' : ''}" data-act="pix" data-id="${id}" data-n="${i}" aria-label="square ${i + 1}"></button>`).join('')}</div>
+      <div><div class="pixgrid">${[...pix].map((v, i) => `<button class="${v === '1' ? 'on' : ''}" data-act="pix" data-id="${id}" data-n="${i}" aria-label="${t('square {n}', {n: i + 1})}"></button>`).join('')}</div>
       <div class="row" style="margin-top:6px"><button class="btn small" data-act="pixAll" data-id="${id}" data-n="clear">Clear</button><button class="btn small" data-act="pixAll" data-id="${id}" data-n="invert">Invert</button></div></div></div>`;
   }
   h += `<div class="row between" style="margin-top:10px"><button class="btn small ghost" data-act="lookReset" data-id="${id}">Back to simple</button><button class="btn small primary" data-act="lookMore" data-id="${id}">Done</button></div></div>`;
@@ -1198,29 +1264,30 @@ function secOpen(key, title, info){
   return `<details class="card sec" data-sec="${key}" ${openSecs.has(key) ? 'open' : ''}><summary><h3>${title}</h3><span class="muted small">${info} <span class="chev">▸</span></span></summary><div style="margin-top:12px"></div>`;
 }
 function viewSetup(){
-  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">Version ${myVersion()}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>`
-    : server.loaded !== null ? `<div class="card"><h3>App</h3><div class="muted small">Version ${esc(server.loaded || '?')}, served by your computer${server.update ? ` · ${esc(server.update)}` : ''}</div></div>` : '');
-  h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko"></div>`;
+  let h = updateBanner() + (NATIVE ? `<div class="card"><h3>App</h3><div class="row between"><span class="muted">${t('Version {ver}', {ver: myVersion()})}</span><button class="btn small" data-act="checkUpdate">Check for updates</button></div></div>`
+    : server.loaded !== null ? `<div class="card"><h3>App</h3><div class="muted small">${t('Version {ver}, served by your computer', {ver: esc(server.loaded || '?')})}${server.update ? ` · ${esc(server.update)}` : ''}</div></div>` : '');
+  h += `<div class="card"><h3>You</h3><label class="f">Your name (shown on entries you log)</label><input data-field="me" value="${esc(M.me || '')}" placeholder="e.g. Mikko">
+    <label class="f">Language / Kieli</label><select data-field="lang"><option value="auto" ${(M.lang || 'auto') === 'auto' ? 'selected' : ''}>Automatic (phone language)</option><option value="en" ${M.lang === 'en' ? 'selected' : ''}>English</option><option value="fi" ${M.lang === 'fi' ? 'selected' : ''}>Suomi</option></select></div>`;
   const lcnt = locUse();
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
-  h += secOpen('loc', 'Locations', `${locAll.length} ${locAll.length === 1 ? 'place' : 'places'}`) + `<div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
+  h += secOpen('loc', 'Locations', locAll.length === 1 ? t('1 place') : t('{n} places', {n: locAll.length})) + `<div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
     <input data-field="locFilter" placeholder="Filter places…" style="margin-bottom:8px" autocomplete="off">`;
   const locNew = locAll.filter(L => freshIds.has(L.id)), locOld = locAll.filter(L => !freshIds.has(L.id));
   for(const [title, list] of [['On the log screen', locOld.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locOld.filter(L => !isCommonLoc(L, lcnt))], ['New', locNew]]){
   if(title === 'New' && !list.length) continue;
-  h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${title} (${list.length})`}</div>`;
+  h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${t(title)} (${list.length})`}</div>`;
   for(const L of list){
-    h += `<div class="locrow" data-locname="${esc(fold(L.name))}"><input data-field="loc.name" data-id="${L.id}" value="${esc(L.name)}">
-      ${L.id === OTHER_LOC ? '' : `<label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="loc.common" data-id="${L.id}" ${isCommonLoc(L, lcnt) ? 'checked' : ''}> On log screen <span class="muted">· ${lcnt[L.id] || 0} trips</span></label>`}
+    h += `<div class="locrow" data-locname="${esc(fold(dispName(L)))}"><input data-field="loc.name" data-id="${L.id}" value="${esc(dispName(L))}">
+      ${L.id === OTHER_LOC ? '' : `<label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="loc.common" data-id="${L.id}" ${isCommonLoc(L, lcnt) ? 'checked' : ''}> On log screen <span class="muted">· ${t('{n} trips', {n: lcnt[L.id] || 0})}</span></label>`}
       <div class="grid2" style="margin-top:6px"><input inputmode="decimal" data-field="loc.lat" data-id="${L.id}" value="${isNum(L.lat) ? L.lat : ''}" placeholder="latitude"><input inputmode="decimal" data-field="loc.lon" data-id="${L.id}" value="${isNum(L.lon) ? L.lon : ''}" placeholder="longitude"></div>
       <div class="small" style="margin-top:6px">${L.id === OTHER_LOC && !hasCoords(L) ? '<span class="muted">For one-off places – no coordinates, write the place in the note. Not used for predictions.</span>' : wxInfo(L)}</div>
-      <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button>${freshIds.has(L.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${L.id}">Done</button>` : ''}</div></div>`;
+      <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${L.id !== OTHER_LOC ? `<button class="btn small ${L.home ? 'primary' : 'ghost'}" data-act="setHome" data-id="${L.id}">${L.home ? '🏠 Home' : '🏠 Set as home'}</button>` : ''}${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button>${freshIds.has(L.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${L.id}">Done</button>` : ''}</div></div>`;
   }
   }
   h += `<button class="btn" data-act="addLoc">+ Add location</button></details>`;
 
   h += secOpen('cont', 'Containers', `${live('containers').filter(c => !c.system).length}`);
-  for(const c of live('containers').filter(c => !c.system)) h += `<div class="locrow"><div class="row" style="flex-wrap:nowrap"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(c.name)}"><input style="width:70px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>
+  for(const c of live('containers').filter(c => !c.system)) h += `<div class="locrow"><div class="row" style="flex-wrap:nowrap"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(dispName(c))}"><input style="width:70px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>
     <div class="icpick">${Object.entries(CONT_ICONS).map(([k, I]) => `<button class="${contIcon(c) === k ? 'on' : ''}" data-act="contIcon" data-id="${c.id}" data-n="${k}" title="${I.name}">${iconSVG(k, 22)}</button>`).join('')}</div></div>`;
   h += `<button class="btn" data-act="addCont">+ Add container</button></details>`;
 
@@ -1228,13 +1295,13 @@ function viewSetup(){
   const spAll = live('species').sort((a, b) => a.name.localeCompare(b.name));
   const spNew = spAll.filter(s => freshIds.has(s.id)), spOld = spAll.filter(s => !freshIds.has(s.id));
   const groups = [['On the log screen', spOld.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spOld.filter(s => !isCommon(s, cnt))], ['New', spNew]];
-  h += secOpen('sp', 'Species', `${spAll.length} species`) + `<div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
+  h += secOpen('sp', 'Species', t('{n} species', {n: spAll.length})) + `<div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
     <input data-field="spFilter" placeholder="Filter species…" style="margin-bottom:8px" autocomplete="off">`;
   for(const [title, list] of groups){
     if(title === 'New' && !list.length) continue;
-    h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${title} (${list.length})`}</div>`;
-    for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(s.name))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(s.name)}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button>${freshIds.has(s.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${s.id}">Done</button>` : ''}</div>
-    <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· logged ${cnt[s.id] || 0}×</span></label>
+    h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${t(title)} (${list.length})`}</div>`;
+    for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(dispName(s)))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(dispName(s))}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button>${freshIds.has(s.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${s.id}">Done</button>` : ''}</div>
+    <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· ${t('logged {n}×', {n: cnt[s.id] || 0})}</span></label>
     ${lookRowHTML(s)}</div>`;
   }
   h += `<button class="btn" data-act="addSp">+ Add species</button></details>`;
@@ -1242,7 +1309,7 @@ function viewSetup(){
   h += `<div class="card"><h3>Home sync</h3><div class="small muted">Runs against the small sync server on your home computer. Syncs automatically whenever this device can reach it; works fine offline otherwise.</div>
     <label class="f">Server address</label><input data-field="syncUrl" value="${esc(M.syncUrl || '')}" placeholder="http://192.168.1.20:8765">
     <label class="f">Token (if the server uses one)</label><input data-field="syncToken" value="${esc(M.syncToken || '')}" placeholder="optional">
-    <div class="row" style="margin-top:10px"><button class="btn" data-act="syncNow">Sync now</button><span class="small muted">${M.lastSync ? 'Last sync ' + fmtStamp(M.lastSync) : 'Never synced'}</span></div></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="syncNow">Sync now</button><span class="small muted">${M.lastSync ? t('Last sync {time}', {time: fmtStamp(M.lastSync)}) : t('Never synced')}</span></div></div>`;
 
   h += `<div class="card"><h3>Data</h3><div class="row">
     <button class="btn" data-act="export">Export backup</button>
@@ -1275,7 +1342,7 @@ document.addEventListener('click', async e => {
     case 'moreLoc': locSearch = locSearch ? null : {q: ''}; render(); { const qi = document.querySelector('[data-field=locq]'); if(qi) qi.focus(); } break;
     case 'mode': await setMeta('logMode', b.dataset.m); render(); break;
     case 'addLoad': { const nl = {k: uid(), c: id, mix: {}}; draft.loads.push(nl); draft.open = nl.k; keepDraft(); render(); break; }
-    case 'dupLoad': if(L){ const nl = {k: uid(), c: L.c, mix: {...L.mix}}; draft.loads.splice(draft.loads.indexOf(L) + 1, 0, nl); draft.open = null; keepDraft(); render(); toast('Added another ' + (byId('containers', L.c) || {}).name); } break;
+    case 'dupLoad': if(L){ const nl = {k: uid(), c: L.c, mix: {...L.mix}}; draft.loads.splice(draft.loads.indexOf(L) + 1, 0, nl); draft.open = null; keepDraft(); render(); toast(t('Added another {name}', {name: dispName(byId('containers', L.c))})); } break;
     case 'rmLoad': if(L){ draft.loads.splice(draft.loads.indexOf(L), 1); keepDraft(); render(); } break;
     case 'clearLoad': if(L){ L.mix = {}; paintLoadBits(L); } break;
     case 'clearAll': draft.loads = []; keepDraft(); render(); break;
@@ -1297,7 +1364,7 @@ document.addEventListener('click', async e => {
       tab = 'log'; render(); window.scrollTo(0, 0);
       break;
     }
-    case 'delFind': if(confirm('Delete this entry?')){ await softDelete('finds', id); draft = newDraft(); keepDraft(); render(); toast('Deleted'); } break;
+    case 'delFind': if(confirm(t('Delete this entry?'))){ await softDelete('finds', id); draft = newDraft(); keepDraft(); render(); toast('Deleted'); } break;
     case 'more': histLimit += 100; render(); break;
     case 'histLoc': histLoc = id; histLimit = 60; render(); window.scrollTo(0, 0); break;
     case 'addLoc': case 'addSp': {
@@ -1313,7 +1380,7 @@ document.addEventListener('click', async e => {
     case 'addCont': await saveRec('containers', {id: uid(), name: 'New container', liters: 5}); render(); break;
     case 'del': {
       const col = b.dataset.col; const r = byId(col, id);
-      if(confirm(`Delete “${r.name}”? Logged entries keep their data.`)){ await softDelete(col, id); render(); }
+      if(confirm(t('Delete “{name}”? Logged entries keep their data.', {name: dispName(r)}))){ await softDelete(col, id); render(); }
       break;
     }
     case 'gps': {
@@ -1323,12 +1390,18 @@ document.addEventListener('click', async e => {
         const Lc = byId('locations', id);
         await saveRec('locations', {...Lc, lat: +pos.coords.latitude.toFixed(4), lon: +pos.coords.longitude.toFixed(4)});
         render(); toast('Position saved'); refreshWeather();
-      }, err => toast('Could not get position: ' + err.message), {enableHighAccuracy: false, timeout: 20000, maximumAge: 600000});
+      }, err => toast(t('Could not get position: {err}', {err: err.message})), {enableHighAccuracy: false, timeout: 20000, maximumAge: 600000});
       break;
     }
     case 'syncNow': sync(true); break;
     case 'checkUpdate': checkUpdate(true); break;
     case 'reload': location.reload(); break;
+    case 'setHome': {
+      const L = byId('locations', id); if(!L) break;
+      if(!L.home && !hasCoords(L)){ toast(t('Add coordinates to this place first')); break; }
+      for(const o of live('locations')) if(o.home && o.id !== id) await saveRec('locations', {...o, home: false});
+      await saveRec('locations', {...L, home: !L.home}); pushWidget(); render(); break;
+    }
     case 'pickDay': nowDate = b.dataset.n; render(); break;
     case 'saveRecord': {
       const grams = Math.round(parseFloat(String(recForm.grams).replace(',', '.').replace(/\s/g, '')));
@@ -1336,11 +1409,11 @@ document.addEventListener('click', async e => {
       if(!(grams > 0)){ toast('Enter the weight in grams'); break; }
       const prev = recordBest()[recForm.sid];
       await saveRec('records', {id: uid(), speciesId: recForm.sid, grams, holder: recForm.holder.trim(), date: recForm.date});
-      toast(!prev || grams > prev.grams ? `🏆 New record: ${spName(recForm.sid)} ${fmtG(grams)} g!` : `Saved – the record is still ${fmtG(prev.grams)} g`);
+      toast(!prev || grams > prev.grams ? t('🏆 New record: {species} {g} g!', {species: spName(recForm.sid), g: fmtG(grams)}) : t('Saved – the record is still {g} g', {g: fmtG(prev.grams)}));
       recForm = {sid: '', grams: '', holder: recForm.holder, date: today()};
       pushWidget(); render(); break;
     }
-    case 'delRecord': if(confirm('Delete this record?')){ await softDelete('records', id); pushWidget(); render(); } break;
+    case 'delRecord': if(confirm(t('Delete this record?'))){ await softDelete('records', id); pushWidget(); render(); } break;
     case 'colorOpen': openColor(id, k); break;
     case 'colorCancel': cedit = null; paintSheet(); break;
     case 'colorRevert': { const [h, s2, l] = toHsl(cedit.orig); Object.assign(cedit, {h: Math.round(h * 360), s: Math.round(s2 * 100), l: Math.round(l * 100)}); paintSheet(true); break; }
@@ -1369,7 +1442,7 @@ document.addEventListener('click', async e => {
       if(act === 'newSp'){
         const name = spSearch.q.trim(); if(!name) break;
         const rec = {id: uid(), name, color: COLORS[live('species').length % COLORS.length]};
-        await saveRec('species', rec); sid = rec.id; toast(`Added “${name}”`);
+        await saveRec('species', rec); sid = rec.id; toast(t('Added “{name}”', {name}));
       }
       if(k === 'paint') brush = sid;
       else { const Lk = loadByK(k); if(Lk && Lk.mix[sid] == null){ const rest = 100 - loadFill(Lk); Lk.mix[sid] = rest >= 5 ? rest : 10; keepDraft(); } }
@@ -1465,6 +1538,7 @@ document.addEventListener('change', async e => {
   else if(f === 'histYear'){ histYear = v; histLimit = 60; render(); }
   else if(f === 'histSpecies'){ histSpecies = v; histLimit = 60; render(); }
   else if(f === 'me') await setMeta('me', v.trim());
+  else if(f === 'lang'){ await setMeta('lang', v); pickLang(); pushWidget(); setTimeout(() => location.reload(), 300); }
   else if(f === 'syncUrl'){ let u = v.trim(); if(u && !/^https?:\/\//.test(u)) u = 'http://' + u; await setMeta('syncUrl', u); render(); sync(true); }
   else if(f === 'syncToken'){ await setMeta('syncToken', v.trim()); sync(true); }
   else if(f === 'loc.common'){ const L = byId('locations', id); await saveRec('locations', {...L, common: el.checked}); render(); }
@@ -1527,14 +1601,14 @@ async function saveFind(empty){
 /* ============ import / export ============ */
 function pickFile(accept, fn){
   const inp = $('#fileIn'); inp.accept = accept; inp.value = '';
-  inp.onchange = async () => { const f = inp.files[0]; if(!f) return; try{ await fn(await f.text()); }catch(err){ toast('Import failed: ' + err.message); } };
+  inp.onchange = async () => { const f = inp.files[0]; if(!f) return; try{ await fn(await f.text()); }catch(err){ toast(t('Import failed: {err}', {err: err.message})); } };
   inp.click();
 }
 async function importJson(text){
   const js = JSON.parse(text);
   if(!js.records) throw new Error('not a Forage Log backup');
   const n = await mergeRecords(js.records);
-  render(); scheduleSync(); refreshWeather(); toast(`Imported ${n} record(s)`);
+  render(); scheduleSync(); refreshWeather(); toast(t('Imported {n} record(s)', {n}));
 }
 function parseCsv(text){
   text = text.replace(/^﻿/, '');
@@ -1589,7 +1663,7 @@ async function importCsv(text){
   }
   S.finds.push(...recs); await DB.putMany('finds', recs);
   render(); scheduleSync(); refreshWeather();
-  toast(`Imported ${recs.length} trips${bad ? `, skipped ${bad} rows` : ''}`);
+  toast(t('Imported {n} trips', {n: recs.length}) + (bad ? t(', skipped {n} rows', {n: bad}) : ''));
 }
 function toCsv(){
   const q = s => /[",\n;]/.test(String(s)) ? '"' + String(s).replace(/"/g, '""') + '"' : String(s);
@@ -1612,6 +1686,7 @@ function toCsv(){
   for(const c of COLS) S[c] = await DB.all(c);
   for(const m of await DB.all('meta')) M[m.k] = m.v;
   for(const w of await DB.all('weather')){ (W[w.loc] = W[w.loc] || {})[w.d] = {p: w.p, t: w.t, fc: w.fc}; }
+  pickLang(); translateTree(document.body);
   await seedDefaults();
   if(!M.seededOther){
     if(!byId('locations', OTHER_LOC)){ const o = {id: OTHER_LOC, name: 'Other place', lat: null, lon: null, updatedAt: 1}; S.locations.push(o); await DB.putMany('locations', [o]); }

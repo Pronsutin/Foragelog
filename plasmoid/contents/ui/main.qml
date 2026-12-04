@@ -9,6 +9,24 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
+    // Finnish when the computer's language is Finnish; the server then sends its texts in Finnish too
+    readonly property bool fi: Qt.locale().name.substring(0, 2) === "fi"
+    readonly property var fiText: ({
+        "Best bets": "Parhaat veikkaukset",
+        "Refresh": "Päivitä",
+        "Open Forage Log": "Avaa Sienikirja",
+        "Place": "Paikka",
+        "next 7 d": "seur. 7 vrk",
+        "at": "–",
+        "Best bets and conditions": "Parhaat veikkaukset ja olosuhteet",
+        "Unexpected answer from the server": "Palvelimelta tuli odottamaton vastaus",
+        "Forage Log server not reachable at %1": "Sienikirjan palvelinta ei tavoitettu osoitteesta %1",
+        "Nothing in season right now. Next up: %1 from about %2 (in %3 days).": "Nyt ei ole minkään lajin sesonki. Seuraavaksi: %1 noin %2 alkaen (%3 päivän päästä).",
+        "Nothing in season according to your log.": "Kirjanpitosi mukaan minkään lajin sesonki ei ole nyt käynnissä.",
+        "Updated %1": "Päivitetty %1"
+    })
+    function tr(s) { return (fi && fiText[s]) ? fiText[s] : s; }
+
     property var info: null
     property string problem: ""
     readonly property string server: (Plasmoid.configuration.serverUrl || "http://localhost:8765").replace(/\/+$/, "")
@@ -17,7 +35,7 @@ PlasmoidItem {
     switchWidth: Kirigami.Units.gridUnit * 12
     switchHeight: Kirigami.Units.gridUnit * 10
     toolTipMainText: "Forage Log"
-    toolTipSubText: info && info.bets.length > 0 ? info.bets[0].species + " at " + info.bets[0].place : i18n("Best bets and conditions")
+    toolTipSubText: info && info.bets.length > 0 ? info.bets[0].species + " at " + info.bets[0].place : root.tr("Best bets and conditions")
 
     function load() {
         var xhr = new XMLHttpRequest();
@@ -25,9 +43,9 @@ PlasmoidItem {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
             if (xhr.status === 200) {
                 try { root.info = JSON.parse(xhr.responseText); root.problem = ""; }
-                catch (e) { root.problem = i18n("Unexpected answer from the server"); }
+                catch (e) { root.problem = root.tr("Unexpected answer from the server"); }
             } else {
-                root.problem = i18n("Forage Log server not reachable at %1", root.server);
+                root.problem = root.tr("Forage Log server not reachable at %1").arg(root.server);
             }
         };
         xhr.open("GET", root.query);
@@ -44,7 +62,7 @@ PlasmoidItem {
         onTriggered: root.load()
     }
     // reload whenever a setting changes
-    readonly property string query: server + "/api/widget?bets=" + Plasmoid.configuration.bets + "&places=" + Plasmoid.configuration.places
+    readonly property string query: server + "/api/widget?bets=" + Plasmoid.configuration.bets + "&places=" + Plasmoid.configuration.places + "&lang=" + (fi ? "fi" : "en")
     onQueryChanged: load()
 
     // in a panel: an icon; click to open the full view
@@ -74,7 +92,7 @@ PlasmoidItem {
             RowLayout {
                 Layout.fillWidth: true
                 PlasmaComponents.Label {
-                    text: "🍄 " + i18n("Best bets")
+                    text: "🍄 " + root.tr("Best bets")
                     font.bold: true
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
                     Layout.fillWidth: true
@@ -82,13 +100,13 @@ PlasmoidItem {
                 PlasmaComponents.ToolButton {
                     icon.name: "view-refresh"
                     onClicked: root.load()
-                    QQC2.ToolTip.text: i18n("Refresh")
+                    QQC2.ToolTip.text: root.tr("Refresh")
                     QQC2.ToolTip.visible: hovered
                 }
                 PlasmaComponents.ToolButton {
                     icon.name: "internet-web-browser"
                     onClicked: Qt.openUrlExternally(root.server)
-                    QQC2.ToolTip.text: i18n("Open Forage Log")
+                    QQC2.ToolTip.text: root.tr("Open Forage Log")
                     QQC2.ToolTip.visible: hovered
                 }
             }
@@ -123,7 +141,7 @@ PlasmoidItem {
                         spacing: 0
                         PlasmaComponents.Label {
                             Layout.fillWidth: true
-                            text: "<b>" + modelData.species + "</b> " + i18n("at") + " <b>" + modelData.place + "</b>"
+                            text: "<b>" + modelData.species + "</b> " + root.tr("at") + " <b>" + modelData.place + "</b>"
                             textFormat: Text.StyledText
                             font.pointSize: Kirigami.Theme.defaultFont.pointSize * (index === 0 ? 1.1 : 1)
                             elide: Text.ElideRight
@@ -148,8 +166,8 @@ PlasmoidItem {
                 wrapMode: Text.WordWrap
                 opacity: 0.85
                 text: !root.info ? "" : (root.info.nextUp
-                      ? i18n("Nothing in season right now. Next up: %1 from about %2 (in %3 days).", root.info.nextUp.species, root.info.nextUp.from, root.info.nextUp.inDays)
-                      : i18n("Nothing in season according to your log."))
+                      ? root.tr("Nothing in season right now. Next up: %1 from about %2 (in %3 days).").arg(root.info.nextUp.species).arg(root.info.nextUp.from).arg(root.info.nextUp.inDays)
+                      : root.tr("Nothing in season according to your log."))
             }
 
             Kirigami.Separator {
@@ -166,10 +184,10 @@ PlasmoidItem {
                 columnSpacing: Kirigami.Units.largeSpacing
                 rowSpacing: 2
 
-                PlasmaComponents.Label { text: i18n("Place"); font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.fillWidth: true; Layout.row: 0; Layout.column: 0 }
+                PlasmaComponents.Label { text: root.tr("Place"); font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.fillWidth: true; Layout.row: 0; Layout.column: 0 }
                 PlasmaComponents.Label { text: "🌧 14 d"; font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.alignment: Qt.AlignRight; Layout.row: 0; Layout.column: 1 }
                 PlasmaComponents.Label { text: "🌡 7 d"; font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.alignment: Qt.AlignRight; Layout.row: 0; Layout.column: 2 }
-                PlasmaComponents.Label { text: i18n("next 7 d"); font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.alignment: Qt.AlignRight; Layout.row: 0; Layout.column: 3 }
+                PlasmaComponents.Label { text: root.tr("next 7 d"); font: Kirigami.Theme.smallFont; opacity: 0.7; Layout.alignment: Qt.AlignRight; Layout.row: 0; Layout.column: 3 }
 
                 Repeater {
                     model: root.info ? root.info.places : []
@@ -220,7 +238,7 @@ PlasmoidItem {
 
             PlasmaComponents.Label {
                 visible: root.info !== null
-                text: root.info ? i18n("Updated %1", root.info.updated) : ""
+                text: root.info ? root.tr("Updated %1").arg(root.info.updated) : ""
                 font: Kirigami.Theme.smallFont
                 opacity: 0.55
                 Layout.fillWidth: true

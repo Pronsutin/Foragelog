@@ -54,7 +54,7 @@ public class ForageWidgetProvider extends AppWidgetProvider {
         if (server == null || server.isEmpty()) return false;
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(server.replaceAll("/+$", "") + "/api/widget?bets=1&places=1").openConnection();
+            c = (HttpURLConnection) new URL(server.replaceAll("/+$", "") + "/api/widget?bets=1&places=1&lang=" + p.getString("lang", "en")).openConnection();
             c.setConnectTimeout(4000);
             c.setReadTimeout(8000);
             c.setRequestProperty("X-Forage-Token", p.getString("token", ""));
@@ -76,7 +76,9 @@ public class ForageWidgetProvider extends AppWidgetProvider {
 
     static void render(Context ctx, AppWidgetManager manager, int[] ids) {
         if (ids == null || ids.length == 0) return;
-        String summary = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("summary", null);
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String summary = prefs.getString("summary", null);
+        boolean fi = "fi".equals(prefs.getString("lang", "en"));
         for (int id : ids) {
             RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.forage_widget);
             views.removeAllViews(R.id.flipper);
@@ -100,8 +102,9 @@ public class ForageWidgetProvider extends AppWidgetProvider {
                 } else {
                     JSONObject n = j.optJSONObject("nextUp");
                     if (n != null) {
-                        views.addView(R.id.flipper, item(ctx, n.optString("color"), "Next up: " + n.optString("species"),
-                                "from about " + n.optString("from") + " · in " + n.optInt("inDays") + " days"));
+                        views.addView(R.id.flipper, item(ctx, n.optString("color"), (fi ? "Seuraavaksi: " : "Next up: ") + n.optString("species"),
+                                fi ? "noin " + n.optString("from") + " alkaen · " + n.optInt("inDays") + " päivän päästä"
+                                   : "from about " + n.optString("from") + " · in " + n.optInt("inDays") + " days"));
                         added++;
                     }
                     JSONArray prof = j.optJSONArray("profiles");
@@ -118,7 +121,8 @@ public class ForageWidgetProvider extends AppWidgetProvider {
                 // no summary yet
             }
             if (added == 0) {
-                views.addView(R.id.flipper, item(ctx, "#e8a33d", "Forage Log", "Open the app once to fill this widget"));
+                views.addView(R.id.flipper, item(ctx, "#e8a33d", fi ? "Sienikirja" : "Forage Log",
+                        fi ? "Avaa sovellus kerran, niin tämä täyttyy" : "Open the app once to fill this widget"));
             }
             Intent open = new Intent(ctx, MainActivity.class);
             open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
