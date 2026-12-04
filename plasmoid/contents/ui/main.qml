@@ -14,13 +14,13 @@ PlasmoidItem {
     readonly property var fiText: ({
         "Best bets": "Parhaat veikkaukset",
         "Refresh": "Päivitä",
-        "Open Forage Log": "Avaa Sienikirja",
+        "Open Forage Log": "Avaa Sieniloki",
         "Place": "Paikka",
         "next 7 d": "seur. 7 vrk",
         "at": "–",
         "Best bets and conditions": "Parhaat veikkaukset ja olosuhteet",
         "Unexpected answer from the server": "Palvelimelta tuli odottamaton vastaus",
-        "Forage Log server not reachable at %1": "Sienikirjan palvelinta ei tavoitettu osoitteesta %1",
+        "Forage Log server not reachable at %1": "Sienilokin palvelinta ei tavoitettu osoitteesta %1",
         "Nothing in season right now. Next up: %1 from about %2 (in %3 days).": "Nyt ei ole minkään lajin sesonki. Seuraavaksi: %1 noin %2 alkaen (%3 päivän päästä).",
         "Nothing in season according to your log.": "Kirjanpitosi mukaan minkään lajin sesonki ei ole nyt käynnissä.",
         "Updated %1": "Päivitetty %1"
@@ -51,7 +51,7 @@ PlasmoidItem {
         xhr.open("GET", root.query);
         xhr.send();
     }
-    function num(v, unit) { return (v === null || v === undefined) ? "–" : v + unit; }
+    function num(v, unit) { return (v === null || v === undefined) ? "–" : (fi ? String(v).replace(".", ",") : v) + unit; }
     function mark(ok) { return ok === true ? "✓" : (ok === "near" ? "~" : (ok === false ? "✗" : "")); }
 
     Timer {

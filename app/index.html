@@ -550,7 +550,9 @@ function widgetSummary(){
         temp: pr.temp && pr.temp.n >= 3 ? `${pr.temp.p25.toFixed(1)}–${pr.temp.p75.toFixed(1)} °C` : '', n: pr.near});
     }
   }
-  return {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, slides: bets.length ? [] : buildSlides(nextUp, prof), around: top ? dispName(top) : '', source: 'phone'};
+  const sum = {date: tdy, updated: fmtStamp(Date.now()), bets, nextUp, profiles: prof, slides: bets.length ? [] : buildSlides(nextUp, prof), around: top ? dispName(top) : '', source: 'phone'};
+  const fix = x => typeof x === 'string' ? (/^\d{4}-\d\d-\d\d$|^#/.test(x) ? x : localNums(x)) : Array.isArray(x) ? x.map(fix) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'color' ? v : fix(v)])) : x;
+  return LANG === 'fi' ? fix(sum) : sum;
 }
 const fmtG = g => String(Math.round(g)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 /* life-long numbers from the log, for the off-season slideshow (same as forage_predict.py) */
@@ -698,6 +700,11 @@ const DEF_EN = {'def-s-chanterelle':'Chanterelle','def-s-funnel-chanterelle':'Fu
   'def-c-small-basket':'Small basket','def-c-large-basket':'Large basket','def-c-large-box':'Large box','def-c-bag':'Bag','def-c-imported-litres':'Litres (imported)','def-l-other':'Other place'};
 /* name to show: built-in records follow the language as long as nobody renamed them */
 function dispName(rec){ if(!rec) return '?'; if(LANG !== 'en' && DEF_EN[rec.id] === rec.name){ const x = (I18N[LANG] || {})['name:' + rec.id]; if(x) return x; } return rec.name; }
+/* Finnish writes decimals with a comma: 4.9 -> 4,9. Only numbers with one decimal (what the app shows),
+   so dates (10.7., 04.12.2026), times, coordinates (60.21) and version numbers stay as they are. */
+const fiNum = s => String(s).replace(/(?<![\d.,])(-?\d+)\.(\d)(?![\d.])/g, '$1,$2');
+const isVersionText = s => /ersio|ersion|Sieniloki \d|Forage Log \d/.test(s);
+function localNums(s){ return LANG === 'fi' && !isVersionText(s) ? fiNum(s) : s; }
 /* translate fixed text in a part of the page (text nodes, placeholders, tooltips) */
 const TR_ATTRS = ['placeholder', 'title', 'aria-label'];
 function translateTree(root){
@@ -705,9 +712,11 @@ function translateTree(root){
   const D = I18N[LANG] || {};
   const doNode = n => {
     const raw = n.nodeValue, key = raw.trim();
-    if(!key || !D[key] || D[key] === key) return;
-    const p = n.parentNode; if(p && (p.nodeName === 'TEXTAREA' || p.closest && p.closest('[data-notr]'))) return;
-    n.nodeValue = raw.replace(key, D[key]);
+    if(!key) return;
+    const p = n.parentNode; if(p && (p.nodeName === 'TEXTAREA' || p.nodeName === 'SCRIPT' || p.nodeName === 'STYLE' || p.closest && p.closest('[data-notr]'))) return;
+    let v = D[key] && D[key] !== key ? raw.replace(key, D[key]) : raw;
+    v = localNums(v);
+    if(v !== raw) n.nodeValue = v;
   };
   if(root.nodeType === 3){ doNode(root); return; }
   if(root.nodeType !== 1) return;

@@ -121,7 +121,7 @@ public class ForageWidgetProvider extends AppWidgetProvider {
                 // no summary yet
             }
             if (added == 0) {
-                views.addView(R.id.flipper, item(ctx, "#e8a33d", fi ? "Sienikirja" : "Forage Log",
+                views.addView(R.id.flipper, item(ctx, "#e8a33d", fi ? "Sieniloki" : "Forage Log",
                         fi ? "Avaa sovellus kerran, niin tämä täyttyy" : "Open the app once to fill this widget"));
             }
             Intent open = new Intent(ctx, MainActivity.class);

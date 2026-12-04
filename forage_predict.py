@@ -504,7 +504,29 @@ def jround(x):
     return math.floor(x + 0.5)
 
 
+_FI_NUM = re.compile(r"(?<![\d.,])(-?\d+)\.(\d)(?![\d.])")
+
+
+def local_nums(x, lang):
+    """Finnish: decimal comma for numbers with one decimal (4.9 -> 4,9); dates, colours and versions untouched. Mirrors localNums()."""
+    if lang != "fi":
+        return x
+    if isinstance(x, str):
+        if re.match(r"^\d{4}-\d\d-\d\d$|^#", x) or re.search(r"ersio|ersion|Sieniloki \d|Forage Log \d", x):
+            return x
+        return _FI_NUM.sub(r"\1,\2", x)
+    if isinstance(x, list):
+        return [local_nums(v, lang) for v in x]
+    if isinstance(x, dict):
+        return {k: (v if k in ("color", "date", "updated", "weather") else local_nums(v, lang)) for k, v in x.items()}
+    return x
+
+
 def widget_summary(records, weather, n_bets=3, n_places=3, lang="en"):
+    return local_nums(_widget_summary(records, weather, n_bets, n_places, lang), lang)
+
+
+def _widget_summary(records, weather, n_bets=3, n_places=3, lang="en"):
     m = Model(records, weather)
     m.lang = lang
     today = dt.date.today().isoformat()
