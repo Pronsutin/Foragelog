@@ -262,13 +262,43 @@ def band_score(v, q):
     return max(.05, .5 - .5 * dist / span), False
 
 
-def season_score(day, s):
-    if s["p10"] <= day <= s["p90"]:
-        return 1
-    if s["min"] <= day <= s["max"]:
-        return .7
-    dist = s["min"] - day if day < s["min"] else day - s["max"]
-    return .35 * (1 - dist / 15) if dist <= 14 else 0
+# Season: a smooth curve over the days of the year the species was found (~±12 days per find), scaled so the
+# best time of year = 1. Mirrors seasonSum()/seasonScore() in app/index.html.
+SEASON_SIGMA = 12
+
+
+def season_sum(day, doys):
+    s = 0.0
+    for x, w in doys:
+        dd = min(abs(day - x), 366 - abs(day - x))
+        s += w * math.exp(-.5 * (dd / SEASON_SIGMA) ** 2)
+    return s
+
+
+def season_score(day, pr):
+    return season_sum(day, pr["doys"]) / pr["cmax"]
+
+
+def quant(arr, q):
+    a = sorted(arr)
+    if not a:
+        return None
+    p = (len(a) - 1) * q
+    lo, hi = math.floor(p), math.ceil(p)
+    return a[lo] + (a[hi] - a[lo]) * (p - lo)
+
+
+# species that fruit at the same time all over Finland: where they were found doesn't matter (mirrors spSync())
+SYNC_NAMES = ("pohjanmesisieni",)
+
+
+def sp_sync(sp):
+    if sp.get("sync") is not None:
+        return bool(sp["sync"])
+    return str(sp.get("name") or "").strip().lower() in SYNC_NAMES
+
+
+LEARN_AT = 20
 
 
 class Model:
@@ -284,6 +314,8 @@ class Model:
         self.weather = weather
         self._tally = {}
         self._feat = {}
+        self._anom = {}
+        self._learn = None
 
     # what a find contains (new per-container format, or the old items+mix format)
     def loads(self, f):
@@ -348,7 +380,7 @@ class Model:
             for f in self.finds:
                 if not self.has_species(f, sp["id"]):
                     continue
-                w = dist_weight(km_between(here, self.locs.get(f.get("locationId")))) if here else 1
+                w = dist_weight(km_between(here, self.locs.get(f.get("locationId")))) if here and not sp_sync(sp) else 1
                 if w >= .5:
                     near += 1
                 else:
@@ -366,8 +398,9 @@ class Model:
                 return {"p10": wquant(a, .1), "p25": wquant(a, .25), "p50": wquant(a, .5), "p75": wquant(a, .75),
                         "p90": wquant(a, .9), "n": sum(x[1] for x in a)}
             core = [x[0] for x in doys if x[1] >= .5] or [x[0] for x in doys]
-            P[sp["id"]] = {"n": sum(x[1] for x in doys), "near": near, "far": far,
+            P[sp["id"]] = {"n": sum(x[1] for x in doys), "near": near, "far": far, "doys": doys,
                            "season": {**q(doys), "min": min(core), "max": max(core)}, "rain": q(rains), "temp": q(temps)}
+            P[sp["id"]]["cmax"] = max(season_sum(dd, doys) for dd in range(1, 367, 2)) or 1
         return P
 
     def home_area(self):
@@ -390,25 +423,90 @@ class Model:
         around = home or sorted(places, key=lambda L: (-trips.get(L["id"], 0), L.get("name", "")))[0]
         return {"center": center, "places": places, "around": around, "auto": home is None}
 
+    def is_empty(self, f):
+        return not self.tally(f)
+
+    def anomaly(self, loc_id, date):
+        """How wet/warm vs the same ±10 days of every year we have weather for (0 = driest/coldest). Mirrors anomaly()."""
+        key = (loc_id, date)
+        if key in self._anom:
+            return self._anom[key]
+        ft = self.features(loc_id, date)
+        res = None
+        if ft:
+            y0, dy, R, T = int(date[:4]), doy(date), [], []
+            for y in range(y0 - 10, y0 + 1):
+                for k in range(-10, 11):
+                    x = self.features(loc_id, add_days(f"{y}-01-01", dy - 1 + k))
+                    if x:
+                        R.append(x["rain"]); T.append(x["temp"])
+            pct = lambda a, v: (sum(1 for x in a if x < v) + .5 * sum(1 for x in a if x == v)) / len(a)
+            if len(R) >= 40:
+                res = {"rain": pct(R, ft["rain"]), "temp": pct(T, ft["temp"])}
+        self._anom[key] = res
+        return res
+
+    def wx_learn(self):
+        """Mirrors wxLearn(): weather counts properly only after LEARN_AT in-season empty trips."""
+        if self._learn is not None:
+            return self._learn
+        trips = [f for f in self.finds if f.get("locationId") != OTHER_LOC]
+        good = sorted(doy(f["date"]) for f in trips if not self.is_empty(f))
+        lo = quant(good, .05) - 7 if good else 0
+        hi = quant(good, .95) + 7 if good else 366
+        in_season = [f for f in trips if lo <= doy(f["date"]) <= hi]
+        empties = sum(1 for f in in_season if self.is_empty(f))
+        out = {"empties": empties, "need": LEARN_AT, "on": empties >= LEARN_AT, "strength": min(1, empties / 60), "rain": None, "temp": None}
+        if out["on"]:
+            rows = [(self.anomaly(f["locationId"], f["date"]), not self.is_empty(f)) for f in in_season]
+            rows = [r for r in rows if r[0]]
+            if rows:
+                allr = sum(1 for r in rows if r[1]) / len(rows)
+
+                def bins(k):
+                    b = []
+                    for i in range(3):
+                        rs = [r for r in rows if min(2, math.floor(r[0][k] * 3)) == i]
+                        ok = sum(1 for r in rs if r[1])
+                        b.append({"n": len(rs), "ok": ok, "rate": (ok + 3 * allr) / (len(rs) + 3)})
+                    mx = max(x["rate"] for x in b) or 1
+                    for x in b:
+                        x["f"] = x["rate"] / mx
+                    return b
+                out["rain"], out["temp"] = bins("rain"), bins("temp")
+            else:
+                out["on"] = False
+        self._learn = out
+        return out
+
+    @staticmethod
+    def wx_factor(learn, an, rb, tb):
+        if not learn["on"] or not an:
+            return .85 + .15 * (.5 * rb + .5 * tb)
+        b = lambda bs, v: bs[min(2, math.floor(v * 3))]["f"]
+        return (1 - learn["strength"] * (1 - b(learn["rain"], an["rain"]))) * (1 - learn["strength"] * (1 - b(learn["temp"], an["temp"])))
+
     def bets(self, date):
         day = doy(date)
         out = []
+        learn = self.wx_learn()
         for L in self.live_locs:
             if not has_coords(L):
                 continue
             ft = self.features(L["id"], date)
+            an = self.anomaly(L["id"], date) if learn["on"] else None
             trips = [f for f in self.finds if f.get("locationId") == L["id"]]
             for sid, pr in self.profiles(L["id"]).items():
                 if pr["n"] < 3:
                     continue
-                ss = season_score(day, pr["season"])
-                if ss <= 0:
+                ss = season_score(day, pr)
+                if ss < .05:
                     continue
                 rb, rok = band_score(ft and ft["rain"], pr["rain"])
                 tb, tok = band_score(ft and ft["temp"], pr["temp"])
                 hits = sum(1 for f in trips if self.has_species(f, sid))
                 rate = (hits + .3) / (len(trips) + 1) if trips else .25
-                score = ss * (.5 * rb + .5 * tb) * (.35 + .65 * min(1, rate * 1.6))
+                score = ss * self.wx_factor(learn, an, rb, tb) * (.35 + .65 * min(1, rate * 1.6))
                 out.append({"loc": L, "sid": sid, "pr": pr, "ft": ft, "rok": rok, "tok": tok,
                             "hits": hits, "trips": len(trips), "score": score})
         out.sort(key=lambda b: -b["score"])

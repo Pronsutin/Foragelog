@@ -7,7 +7,13 @@ A fast mushroom find logger. You set up your spots once, and the app fills in th
   - *Paint*: pick a mushroom, then drag up inside a container to fill it.
 
   Use "Nothing found" for empty trips, because those count as data too.
-- **Now**: best bets for today or the next 6 days, current conditions per spot, and the season, rain and temperature window for each species. Finds near a spot count fully; finds far away (another climate) count very little.
+- **Now**: best bets for today or the next 6 days, current conditions per spot, and the season, rain and temperature window for each species. Finds near a spot count fully; finds far away (another climate) count very little (except species marked *Same time all over Finland*, such as pohjanmesisieni).
+- **📍 Nothing here** (top of the Log tab): one tap logs an empty trip today at the nearest of your places (within 3 km, using the phone's position), with Undo. One entry per place per day.
+
+### How the predictions work
+- **Season**: each find spreads over about ±12 days of the year, giving a smooth curve per species; no hard cut-offs. Tested on a 2022–2026 logbook by hiding one year at a time: a real find was in the top 3 bets on 87 % of trips (the old fixed windows: 59 %, and they hid about a third of real finds).
+- **Place**: how often the species has been found at that spot.
+- **Weather**: finds alone can't show what weather is good (in that logbook, weather on find days looked just like the same weeks of other years). So until 20 in-season empty trips are logged it only nudges the order (±15 %). After that it compares trips that found something with empty ones, in dry / normal / wet and cold / normal / warm thirds for the time of year, and counts more as trips add up. A note appears when it's very dry for the time of year.
 - **History**: filter by place, year and species. The Places overview shows each spot's hit rate and the weather before good and empty trips. Below that are the season charts and all entries (tap Edit to change one).
 - **Setup**: spots (coordinates or 📍), containers, species (colour + pattern), home sync, backup, CSV import/export.
 

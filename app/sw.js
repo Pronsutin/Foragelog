@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Network first, so updates arrive when online.
-const CACHE = 'foragelog-v16';
+const CACHE = 'foragelog-v17';
 const FILES = ['./', 'index.html', 'i18n/fi.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {

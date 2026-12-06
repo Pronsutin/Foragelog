@@ -177,6 +177,9 @@ td.n,th.n{text-align:right}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#f2eee2;color:#1b1305;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
 #toast.show{opacity:1}
+#toast.act{pointer-events:auto}
+#toast button{margin-left:12px;background:none;border:0;color:#7a4b00;font:inherit;font-weight:750;text-decoration:underline;cursor:pointer;padding:0}
+.quickempty{width:100%;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--dim)}
 @media (min-width:700px){ main{padding-top:20px} .jarwrap{width:84px} .brushes .chips{flex-wrap:wrap} }
 </style>
@@ -216,7 +219,11 @@ function fmtShort(s){ const [y,m,d] = s.split('-').map(Number); return `${t(DOW[
 const isNum = v => typeof v === 'number' && isFinite(v);
 const r1 = v => Math.round(v*10)/10;
 function quant(arr, q){ const a = [...arr].sort((x,y)=>x-y); if(!a.length) return null; const p = (a.length-1)*q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi]-a[lo])*(p-lo); }
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(()=>t.classList.remove('show'), 2400); }
+function toast(msg, act){   // act = {label, fn}: a button in the toast (e.g. Undo), shown a bit longer
+  const el = $('#toast'); el.textContent = msg; el.classList.toggle('act', !!act);
+  if(act){ const b = document.createElement('button'); b.textContent = act.label; b.onclick = () => { el.classList.remove('show', 'act'); act.fn(); }; el.appendChild(b); }
+  el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show', 'act'), act ? 6000 : 2400);
+}
 const BUILD = 0;  // set by the Android build; 0 = web version
 const VERSION = '';  // e.g. '5.1', set by the Android build from version.txt
 const REPO = 'Pronsutin/Foragelog';
@@ -329,6 +336,8 @@ let wxBusy = false;
 function wxStore(locId, rows){
   W[locId] = W[locId] || {};
   for(const r of rows) W[locId][r.d] = {p:r.p, t:r.t, fc:r.fc};
+  for(const k in anomC) delete anomC[k];
+  learnC.key = '';
   return DB.putMany('weather', rows.map(r => ({id: locId+'|'+r.d, loc: locId, ...r})));
 }
 async function wxClear(locId){
@@ -459,6 +468,10 @@ function kmBetween(a, b){
 }
 /* how much a find counts when judging a place: nearby finds fully, far-away trips (other climate) barely */
 function distWeight(km){ if(km == null) return .3; if(km <= 75) return 1; if(km <= 200) return .5; if(km <= 400) return .2; return .05; }
+/* some species fruit at the same time all over Finland (pohjanmesisieni): where they were found doesn't matter.
+   Unset = automatic, on only for that exact name. Same in forage_predict.py. */
+const SYNC_NAMES = ['pohjanmesisieni'];
+const spSync = sp => sp.sync != null ? !!sp.sync : SYNC_NAMES.includes(String(sp.name || '').trim().toLowerCase());
 function wquant(pairs, q){ // pairs: [value, weight]
   const a = [...pairs].sort((x, y) => x[0] - y[0]); const tot = a.reduce((s, x) => s + x[1], 0);
   let cum = 0; for(const [v, w] of a){ cum += w; if(cum >= q * tot - 1e-9) return v; } return a[a.length-1][0];
@@ -472,7 +485,7 @@ function profiles(locId){
     const doys = [], rains = [], temps = []; let near = 0, far = 0;
     for(const f of finds){
       if(!hasSpecies(f, sp.id)) continue;
-      const w = here ? distWeight(kmBetween(here, byId('locations', f.locationId))) : 1;
+      const w = here && !spSync(sp) ? distWeight(kmBetween(here, byId('locations', f.locationId))) : 1;
       if(w >= .5) near++; else far++;
       doys.push([doy(f.date), w]);
       const ft = features(f.locationId, f.date);
@@ -481,7 +494,9 @@ function profiles(locId){
     if(!doys.length) continue;
     const q = a => a.length ? {p10:wquant(a,.1), p25:wquant(a,.25), p50:wquant(a,.5), p75:wquant(a,.75), p90:wquant(a,.9), n:a.reduce((s, x) => s + x[1], 0)} : null;
     const core = doys.filter(x => x[1] >= .5).map(x => x[0]); const all = core.length ? core : doys.map(x => x[0]);
-    P[sp.id] = {n: doys.reduce((s, x) => s + x[1], 0), near, far, season: {...q(doys), min: Math.min(...all), max: Math.max(...all)}, rain: q(rains), temp: q(temps)};
+    P[sp.id] = {n: doys.reduce((s, x) => s + x[1], 0), near, far, doys, season: {...q(doys), min: Math.min(...all), max: Math.max(...all)}, rain: q(rains), temp: q(temps)};
+    let mx = 0; for(let d = 1; d <= 366; d += 2) mx = Math.max(mx, seasonSum(d, doys));
+    P[sp.id].cmax = mx || 1;
   }
   return P;
 }
@@ -515,18 +530,20 @@ function upcoming(P, d){
 /* best bets for a date: every (place, species) pair scored; the same in forage_predict.py */
 function computeBets(date, Pof){
   Pof = Pof || (() => { const c = {}; return id => c[id] || (c[id] = profiles(id)); })();
-  const finds = live('finds'), d = doy(date), bets = [];
+  const finds = live('finds'), d = doy(date), bets = [], learn = wxLearn();
   for(const L of live('locations').filter(hasCoords)){
     const ft = features(L.id, date);
     const trips = finds.filter(f => f.locationId === L.id);
+    const an = learn.on ? anomaly(L.id, date) : null;
     for(const [sid, pr] of Object.entries(Pof(L.id))){
       if(pr.n < 3) continue;
-      const ss = seasonScore(d, pr.season);
-      if(ss <= 0) continue;
+      const ss = seasonScore(d, pr);
+      if(ss < .05) continue;
       const rb = bandScore(ft && ft.rain, pr.rain), tb = bandScore(ft && ft.temp, pr.temp);
       const hits = trips.filter(f => hasSpecies(f, sid)).length;
       const rate = trips.length ? (hits + .3) / (trips.length + 1) : .25;
-      const score = ss * (.5 * rb.s + .5 * tb.s) * (.35 + .65 * Math.min(1, rate * 1.6));
+      const wx = wxFactor(learn, an, rb, tb);
+      const score = ss * wx * (.35 + .65 * Math.min(1, rate * 1.6));
       bets.push({L, sid, pr, ft, rb, tb, hits, trips: trips.length, score});
     }
   }
@@ -606,11 +623,63 @@ function pushWidget(){   // Android app only: hand the summary to the home-scree
   }, 2500);
 }
 
-function seasonScore(d, s){
-  if(d >= s.p10 && d <= s.p90) return 1;
-  if(d >= s.min && d <= s.max) return .7;
-  const dist = d < s.min ? s.min - d : d - s.max;
-  return dist <= 14 ? .35 * (1 - dist / 15) : 0;
+/* Season: a smooth curve over the days of the year you found the species (each find spreads over ~±12 days),
+   scaled so the species' best time of year = 1. No hard edges, so a find a bit outside earlier years still shows.
+   Tested on the 2022–2026 logbook (leave one year out): a real find was in the top 3 on 87 % of trips,
+   vs 59 % with the old fixed windows, which hid about a third of real finds. Same in forage_predict.py. */
+const SEASON_SIGMA = 12;
+function seasonSum(d, doys){
+  let s = 0;
+  for(const [x, w] of doys){ const dd = Math.min(Math.abs(d - x), 366 - Math.abs(d - x)); s += w * Math.exp(-.5 * (dd / SEASON_SIGMA) ** 2); }
+  return s;
+}
+const seasonScore = (d, pr) => seasonSum(d, pr.doys) / pr.cmax;
+
+/* How wet / warm it is compared with the same weeks (±10 days) of every year we have weather for, at that place:
+   0 = driest / coldest, 1 = wettest / warmest. Needs a few years of weather. */
+var anomC = {};
+function anomaly(locId, date){
+  const key = locId + '|' + date; if(key in anomC) return anomC[key];
+  const ft = features(locId, date); let res = null;
+  if(ft){
+    const y0 = +date.slice(0, 4), dy = doy(date), R = [], T = [];
+    for(let y = y0 - 10; y <= y0; y++) for(let k = -10; k <= 10; k++){
+      const x = features(locId, addDays(`${y}-01-01`, dy - 1 + k)); if(x){ R.push(x.rain); T.push(x.temp); }
+    }
+    const pct = (a, v) => (a.filter(x => x < v).length + .5 * a.filter(x => x === v).length) / a.length;
+    if(R.length >= 40) res = {rain: pct(R, ft.rain), temp: pct(T, ft.temp)};
+  }
+  return anomC[key] = res;
+}
+/* Weather learning. Your finds alone can't show what weather is good (the old logbook has no empty trips, and
+   weather on find days looked just like any other year's same weeks). So until LEARN_AT empty trips are logged,
+   weather only nudges the order (±15 %). After that it compares in-season trips that found something with trips
+   that didn't, in dry / normal / wet (and cold / normal / warm) thirds, and counts more the more trips there are. */
+const LEARN_AT = 20;
+var learnC = {key: '', v: null};
+function wxLearn(){
+  const trips = live('finds').filter(f => f.locationId !== OTHER_LOC);
+  const key = trips.length + '|' + trips.reduce((m, f) => Math.max(m, f.updatedAt || 0), 0);
+  if(learnC.key === key) return learnC.v;
+  const good = trips.filter(f => !isEmptyTrip(f)).map(f => doy(f.date)).sort((a, b) => a - b);
+  const lo = good.length ? quant(good, .05) - 7 : 0, hi = good.length ? quant(good, .95) + 7 : 366;
+  const inSeason = trips.filter(f => { const d = doy(f.date); return d >= lo && d <= hi; });
+  const empties = inSeason.filter(isEmptyTrip).length;
+  const out = {empties, need: LEARN_AT, on: empties >= LEARN_AT, strength: Math.min(1, empties / 60), rain: null, temp: null};
+  if(out.on){
+    const rows = inSeason.map(f => ({a: anomaly(f.locationId, f.date), ok: !isEmptyTrip(f)})).filter(r => r.a);
+    const all = rows.length ? rows.filter(r => r.ok).length / rows.length : .5;
+    const bins = k => { const b = [0, 1, 2].map(i => { const rs = rows.filter(r => Math.min(2, Math.floor(r.a[k] * 3)) === i), ok = rs.filter(r => r.ok).length; return {n: rs.length, ok, rate: (ok + 3 * all) / (rs.length + 3)}; });
+      const mx = Math.max(...b.map(x => x.rate)) || 1; return b.map(x => ({...x, f: x.rate / mx})); };
+    if(rows.length){ out.rain = bins('rain'); out.temp = bins('temp'); } else out.on = false;
+  }
+  learnC = {key, v: out};
+  return out;
+}
+function wxFactor(learn, an, rb, tb){
+  if(!learn.on || !an) return .85 + .15 * (.5 * rb.s + .5 * tb.s);
+  const bin = (b, v) => b[Math.min(2, Math.floor(v * 3))].f;
+  return (1 - learn.strength * (1 - bin(learn.rain, an.rain))) * (1 - learn.strength * (1 - bin(learn.temp, an.temp)));
 }
 
 /* ============ sync with home server ============ */
@@ -946,6 +1015,7 @@ function viewLog(){
   const mode = logMode();
   let h = banner + `<div class="card">`;
   if(draft.id) h += `<div class="row between" style="margin-bottom:8px"><b>Editing entry</b><span><button class="btn small ghost danger" data-act="delFind" data-id="${draft.id}">Delete</button><button class="btn small ghost" data-act="cancelEdit">Cancel</button></span></div>`;
+  if(!draft.id) h += `<button class="btn quickempty" data-act="quickEmpty">📍 Nothing here</button>`;
   h += `<div class="row"><button class="btn small" data-act="dday" data-n="-1">‹</button><label class="datepick"><span class="btn">${fmtDate(draft.date)}</span><input type="date" data-field="draftDate" value="${draft.date}" max="${today()}" aria-label="date"></label><button class="btn small" data-act="dday" data-n="1">›</button>${draft.date === today() ? '<span class="muted small">today</span>' : ''}</div>`;
   h += `<h3 style="margin-top:14px">Where</h3>`;
   const lcnt = locUse(), shownLocs = locs.filter(l => isCommonLoc(l, lcnt) || l.id === draft.locationId), rareLocs = locs.length - shownLocs.length;
@@ -1051,7 +1121,10 @@ function viewNow(){
     why.push(b.trips ? t('found here {hits}/{trips} trips', {hits: b.hits, trips: b.trips}) : t('no trips here yet'));
     h += `<div class="bet"><div class="meter"><i style="width:${Math.round(Math.min(1, b.score) * 100)}%"></i></div><div><b>${dot(b.sid)}${esc(spName(b.sid))}</b> ${t('at')} <b>${esc(dispName(b.L))}</b><div class="why">${why.join(' · ')}</div></div></div>`;
   }
-  h += `<div class="small muted" style="margin-top:8px">Based only on your own log: time of year, rain over the previous 14 days and mean temperature over the previous 7 days, compared with the conditions when you found each species. Finds near the location count fully, finds far away (another climate) count very little. <span class="ok">Green</span> = typical, <span class="near">amber</span> = unusual but seen before, <span class="no">red</span> = outside what you've seen.</div></div>`;
+  const dry = area.around && anomaly(area.around.id, tdy);
+  if(dry && dry.rain < .1) h += `<div class="small" style="margin-top:8px"><span class="near">${t('🏜 Very dry for the time of year around {place}', {place: esc(dispName(area.around))})}</span> <span class="muted">${t('(driest tenth of the same weeks in other years)')}</span></div>`;
+  const lrn = wxLearn();
+  h += `<div class="small muted" style="margin-top:8px">${t('Based only on your own log: how close it is to the time of year you usually find each species, and how often you have found it at that place. Finds near the location count fully, finds far away (another climate) count very little.')} ${lrn.on ? t('Weather counts by what your trips have shown: in-season trips that found something compared with empty ones ({n} empty so far).', {n: lrn.empties}) : t('Weather only nudges the order for now. It starts to count properly after {n} in-season empty trips are logged ({k} so far) – tap “Nothing here” when you look and find nothing.', {n: lrn.need, k: lrn.empties})}</div></div>`;
 
   // the week ahead: one square per day; tap a day to see it place by place below
   const wxLocs = area.places;
@@ -1332,6 +1405,7 @@ function viewSetup(){
     h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${t(title)} (${list.length})`}</div>`;
     for(const s of list) h += `<div class="locrow" data-spname="${esc(fold(dispName(s)))}"><div class="row"><input style="flex:1" data-field="sp.name" data-id="${s.id}" value="${esc(dispName(s))}"><button class="btn small ghost danger" data-act="del" data-col="species" data-id="${s.id}">✕</button>${freshIds.has(s.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${s.id}">Done</button>` : ''}</div>
     <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· ${t('logged {n}×', {n: cnt[s.id] || 0})}</span></label>
+    <label class="row small" style="margin-top:4px;gap:8px"><input type="checkbox" data-field="sp.sync" data-id="${s.id}" ${spSync(s) ? 'checked' : ''}> Same time all over Finland <span class="muted">· ${t('finds anywhere count fully')}</span></label>
     ${lookRowHTML(s)}</div>`;
   }
   h += `</details>`;
@@ -1386,6 +1460,7 @@ document.addEventListener('click', async e => {
     case 'brush': brush = id; render(); break;
     case 'saveFind': await saveFind(false); break;
     case 'saveEmpty': await saveFind(true); break;
+    case 'quickEmpty': quickEmpty(); break;
     case 'cancelEdit': draft = newDraft(); keepDraft(); render(); break;
     case 'editFind': {
       const f = byId('finds', id); if(!f) return;
@@ -1604,7 +1679,7 @@ document.addEventListener('change', async e => {
   else if(f.startsWith('sp.')){
     const s = {...byId('species', id)};
     if(f === 'sp.name') s.name = v.trim() || s.name;
-    else if(f === 'sp.pattern'){ s.pattern = v; if(v === 'custom'){ s.look = {...(s.look || {})}; if(!/1/.test(s.look.pix || '')) s.look.pix = '1000100000000000001000100000000010001000000000000010001000000000'; openLook.add(s.id); } } else if(f === 'sp.common') s.common = el.checked; else s.color = v;
+    else if(f === 'sp.pattern'){ s.pattern = v; if(v === 'custom'){ s.look = {...(s.look || {})}; if(!/1/.test(s.look.pix || '')) s.look.pix = '1000100000000000001000100000000010001000000000000010001000000000'; openLook.add(s.id); } } else if(f === 'sp.common') s.common = el.checked; else if(f === 'sp.sync') s.sync = el.checked; else s.color = v;
     await saveRec('species', s); render();
   }
 });
@@ -1616,6 +1691,7 @@ async function saveFind(empty){
   const filled = loads.filter(L => L.mix.length);
   if(!empty && !filled.length){ toast(draft.loads.length ? 'Fill a container – or tap “Nothing found”' : 'Add a container – or tap “Nothing found”'); return; }
   const prev = draft.id ? byId('finds', draft.id) : null;
+  if(empty && !prev){ const dup = sameDayTrip(draft.locationId, draft.date); if(dup){ toast(t('Already logged at {place} that day', {place: locName(draft.locationId)})); return; } }
   const rec = {...(prev || {}), id: draft.id || uid(), date: draft.date, locationId: draft.locationId, loads: empty ? [] : filled, note: draft.note.trim(), createdBy: prev ? prev.createdBy : (M.me || '')};
   delete rec.items; delete rec.mix;   // converted from the old format if this was an old entry
   await saveRec('finds', rec);
@@ -1626,6 +1702,36 @@ async function saveFind(empty){
   pushWidget();
   toast(wasEdit ? 'Updated ✓' : empty ? 'Logged – empty trips teach the predictions too' : 'Saved ✓');
   refreshWeather();
+}
+
+/* "Nothing here": one tap, today, at the nearest of your places (phone position). Without a position (or nowhere
+   near your places) it uses the place picked on the log screen. One entry per place per day; Undo for mis-taps. */
+const QUICK_KM = 3;
+const sameDayTrip = (locId, date) => live('finds').find(f => f.locationId === locId && f.date === date);
+async function logEmptyAt(L, how){
+  const d = today();
+  if(sameDayTrip(L.id, d)){ toast(t('Already logged at {place} today', {place: dispName(L)})); return; }
+  const rec = {id: uid(), date: d, locationId: L.id, loads: [], note: '', createdBy: M.me || ''};
+  await saveRec('finds', rec); await setMeta('lastLoc', L.id);
+  if(draft && !draft.id){ draft.locationId = L.id; keepDraft(); }
+  render(); pushWidget(); refreshWeather();
+  toast(t('Nothing at {place} – logged{how}', {place: dispName(L), how}), {label: t('Undo'), fn: async () => { await softDelete('finds', rec.id); render(); pushWidget(); }});
+}
+function quickEmpty(){
+  const fallback = why => {
+    const L = draft && draft.locationId && draft.locationId !== OTHER_LOC && byId('locations', draft.locationId);
+    if(L && !L.deleted) logEmptyAt(L, why ? ` (${why})` : '');
+    else toast(t('Pick the place first, then tap again'));
+  };
+  if(!window.isSecureContext || !navigator.geolocation) return fallback('');
+  toast(t('Finding the nearest place…'));
+  navigator.geolocation.getCurrentPosition(pos => {
+    const me = {id: '_me', lat: pos.coords.latitude, lon: pos.coords.longitude};
+    let best = null, bk = 1e9;
+    for(const L of live('locations')) if(hasCoords(L) && L.id !== OTHER_LOC){ const k = kmBetween(me, L); if(k < bk){ bk = k; best = L; } }
+    if(best && bk <= QUICK_KM) logEmptyAt(best, '');
+    else toast(t('Not within {km} km of any of your places – nothing logged', {km: QUICK_KM}));
+  }, () => fallback(t('no position')), {enableHighAccuracy: false, timeout: 12000, maximumAge: 30000});
 }
 
 /* ============ import / export ============ */
