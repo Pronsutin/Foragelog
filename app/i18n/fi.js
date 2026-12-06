@@ -356,4 +356,6 @@ window.FORAGE_FI = {
   'Search entries – place, species, note, date…': 'Hae merkinnöistä – paikka, laji, muistiinpano, päivämäärä…',
   'No entries match.': 'Ei osumia.',
   'Framed = found at this place, listed first.': 'Kehystetty = löytynyt juuri tästä paikasta, listattu ensin.',
+  '🏠 Home cluster': '🏠 Kotiseutu',
+  'Home cluster = your places within {km} km of {place}; they share the same weather. The rest are listed most visited first.': 'Kotiseutu = paikkasi enintään {km} km päässä paikasta {place}; niillä on sama sää. Muut paikat on listattu useimmin käydystä alkaen.',
 };

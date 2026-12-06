@@ -180,8 +180,8 @@ td.n,th.n{text-align:right}
 #toast.act{pointer-events:auto}
 #toast button{margin-left:12px;background:none;border:0;color:#7a4b00;font:inherit;font-weight:750;text-decoration:underline;cursor:pointer;padding:0}
 .quickempty{width:100%;margin-bottom:12px}
-table.prof tr.here{outline:1.5px solid var(--acc);outline-offset:-2px;background:rgba(232,163,61,.07)}
-table.prof tr.here td{border-bottom-color:transparent}
+tr.homecl td{background:rgba(232,163,61,.06)}
+table.prof tbody.here{outline:1.5px solid var(--acc);outline-offset:-1px;background:rgba(232,163,61,.06)}
 .quickpick{border:1px solid var(--acc);border-radius:12px;padding:10px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--dim)}
 @media (min-width:700px){ main{padding-top:20px} .jarwrap{width:84px} .brushes .chips{flex-wrap:wrap} }
@@ -1172,15 +1172,28 @@ function viewNow(){
   // conditions on the chosen day, place by place
   const sel = nowDate, selBets = dayBets[sel] || [];
   h += `<div class="card"><h3>${sel === tdy ? 'Today' : fmtShort(sel)}${sel > tdy ? ' <span style="text-transform:none;letter-spacing:0;font-weight:500">(forecast)</span>' : ''}</h3><table><tr><th>Place</th><th class="n nw">🌧 14 d</th><th class="n nw">🌡 7 d</th><th class="n nw">That day</th></tr>`;
-  for(const L of locs.filter(L => L.id !== OTHER_LOC)){
-    const ft = features(L.id, sel), dayx = (W[L.id] || {})[sel];
+  // the home cluster first (places right around home share the same weather), then the rest, most visited first
+  const tripsAt = locUse(), ctr = area.center;
+  const cluster = ctr ? locs.filter(L => L.id !== OTHER_LOC && hasCoords(L) && kmBetween(ctr, L) <= HOME_KM) : [];
+  const inCl = new Set(cluster.length >= 2 ? cluster.map(L => L.id) : []);
+  const wxCells = (L, ft, dayx) => {
     const st = M['wx_' + L.id] || {};
     const cell = v => v != null ? v : (st.err ? '<span class="warn">⚠</span>' : '…');
+    return `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(dayx && dayx.p != null ? fmtRain(dayx.p) + ' mm' : null)}${dayx && dayx.t != null ? `<div class="small muted">${Math.round(dayx.t)} °C</div>` : ''}</td>`;
+  };
+  if(inCl.size){
+    const best = selBets.find(b => inCl.has(b.L.id));
+    const names = cluster.slice().sort((a, b) => (tripsAt[b.id] || 0) - (tripsAt[a.id] || 0) || a.name.localeCompare(b.name)).map(L => esc(dispName(L))).join(', ');
+    h += `<tr class="homecl"><td><b>${t('🏠 Home cluster')}</b><div class="small muted">${names}</div>${best ? `<div class="small">${dot(best.sid)}${esc(spName(best.sid))} · ${esc(dispName(best.L))}</div>` : ''}</td>${wxCells(ctr, features(ctr.id, sel), (W[ctr.id] || {})[sel])}</tr>`;
+  }
+  const rest = locs.filter(L => L.id !== OTHER_LOC && !inCl.has(L.id))
+    .sort((a, b) => hasCoords(b) - hasCoords(a) || (tripsAt[b.id] || 0) - (tripsAt[a.id] || 0) || a.name.localeCompare(b.name));
+  for(const L of rest){
     const best = selBets.find(b => b.L.id === L.id);
     const nameCell = `${esc(dispName(L))}${best ? `<div class="small">${dot(best.sid)}${esc(spName(best.sid))}</div>` : ''}`;
-    h += `<tr><td>${nameCell}</td>${!hasCoords(L) ? '<td colspan="3" class="n muted">no coordinates</td>' : `<td class="n">${cell(ft ? Math.round(ft.rain) + ' mm' : null)}</td><td class="n">${cell(ft ? r1(ft.temp) + ' °C' : null)}</td><td class="n">${cell(dayx && dayx.p != null ? fmtRain(dayx.p) + ' mm' : null)}${dayx && dayx.t != null ? `<div class="small muted">${Math.round(dayx.t)} °C</div>` : ''}</td>`}</tr>`;
+    h += `<tr><td>${nameCell}</td>${!hasCoords(L) ? '<td colspan="3" class="n muted">no coordinates</td>' : wxCells(L, features(L.id, sel), (W[L.id] || {})[sel])}</tr>`;
   }
-  h += `</table><div class="small muted" style="margin-top:6px">Rain over the 14 days and mean temperature over the 7 days up to that day, the weather on the day itself, and each place's best bet that day.</div></div>`;
+  h += `</table><div class="small muted" style="margin-top:6px">${t("Rain over the 14 days and mean temperature over the 7 days up to that day, the weather on the day itself, and each place's best bet that day.")} ${inCl.size ? t('Home cluster = your places within {km} km of {place}; they share the same weather. The rest are listed most visited first.', {km: HOME_KM, place: esc(dispName(ctr))}) : ''}</div></div>`;
 
   const P = Pof(profLoc);
   // species found at this very place first (framed), then the rest of the area; each group in season order
@@ -1193,7 +1206,9 @@ function viewNow(){
     h += `<table class="prof"><tr><th>Species</th><th>Season</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th></tr>`;
     for(const id of ids){
       const p = P[id];
-      h += `<tr class="${hereHits[id] ? 'here' : ''}"><td>${dot(id)}${esc(spName(id))}${hereHits[id] ? `<div class="small near">${t('found here {hits}/{trips} trips', {hits: hereHits[id], trips: hereTrips.length})}</div>` : ''}<div class="muted small">${t('{n} finds', {n: p.near})}${p.far ? ` <span title="far away, count little">${t('(+{n} far)', {n: p.far})}</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">${t('peak ~{date}', {date: doyLabel(p.season.p50)})}</span></td>
+      if(hereHits[id] && id === ids[0]) h += `<tbody class="here">`;
+      if(!hereHits[id] && hereHits[ids[0]] && hereHits[ids[ids.indexOf(id) - 1]]) h += `</tbody><tbody>`;
+      h += `<tr><td>${dot(id)}${esc(spName(id))}${hereHits[id] ? `<div class="small near">${t('found here {hits}/{trips} trips', {hits: hereHits[id], trips: hereTrips.length})}</div>` : ''}<div class="muted small">${t('{n} finds', {n: p.near})}${p.far ? ` <span title="far away, count little">${t('(+{n} far)', {n: p.far})}</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">${t('peak ~{date}', {date: doyLabel(p.season.p50)})}</span></td>
         <td class="n">${p.rain && p.rain.n >= 3 ? Math.round(p.rain.p25) + '–' + Math.round(p.rain.p75) + ' mm' : '<span class="muted">–</span>'}</td><td class="n">${p.temp && p.temp.n >= 3 ? r1(p.temp.p25) + '–' + r1(p.temp.p75) + ' °C' : '<span class="muted">–</span>'}</td></tr>`;
     }
     h += `</table><div class="small muted" style="margin-top:6px">${Object.keys(hereHits).length ? t('Framed = found at this place, listed first.') + ' ' : ''}${t('Ranges are the middle half of your finds (25th–75th percentile).')}</div></div>`;
@@ -1214,6 +1229,7 @@ function monthScale(from, to, inner){
     if(MONTH_START[m] > from) stripes += `<b style="left:${left}%"></b>`;
     if(width >= 3.5) labels += `<span style="left:${left + width / 2}%">${m + 1}</span>`;
   }
+  if(typeof inner === 'function') return `<div class="seasonwrap"><div class="mstripes">${stripes}</div>${inner(`<div class="mlabels">${labels}</div>`)}</div>`;
   return `<div class="seasonwrap"><div class="mstripes">${stripes}</div>${inner}</div><div class="mlabels">${labels}</div>`;
 }
 function recordsCardHTML(){
@@ -1252,13 +1268,13 @@ function viewHistory(){
   if(ids.length){
     let wmin = 52, wmax = 0; for(const id of ids) for(const w of Object.keys(tot[id].w)){ wmin = Math.min(wmin, +w); wmax = Math.max(wmax, +w); }
     wmin = Math.max(0, wmin - 1); wmax = Math.min(52, wmax + 1);
-    let rows = '';
+    const rows = [];
     for(const id of ids){
       const t = tot[id]; const mx = Math.max(...Object.values(t.w));
       let bars = ''; for(let w = wmin; w <= wmax; w++) bars += `<i style="height:${Math.round(100 * (t.w[w] || 0) / mx)}%;${spBg(id)}"></i>`;
-      rows += `<div style="padding:10px 0 4px"><div class="row between" style="position:relative"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${tr('{n} trips', {n: t.n})}</span></div><div class="season">${bars}</div></div>`;
+      rows.push([id, t, bars]);
     }
-    h += monthScale(wmin * 7 + 1, wmax * 7 + 7, rows);
+    h += monthScale(wmin * 7 + 1, wmax * 7 + 7, labels => rows.map(([id, t, bars]) => `<div style="padding:10px 0 2px"><div class="row between" style="position:relative"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${tr('{n} trips', {n: t.n})}</span></div><div class="season">${bars}</div>${labels}</div>`).join(''));
   }
   h += `</div>`;
   histFs = fs;
@@ -1747,6 +1763,7 @@ async function saveFind(empty){
 /* "Nothing here": one tap, today, at the nearest of your places (phone position). Without a position (or nowhere
    near your places) it uses the place picked on the log screen. One entry per place per day; Undo for mis-taps. */
 const QUICK_KM = 3;
+const HOME_KM = 5;   // "Home cluster" on the Now tab: places this close to home share one weather grid cell
 /* sure = the nearest pin is clearly nearer than the next one; otherwise ask (places can be routes or areas) */
 const sureNearest = near => near.length === 1 || (near[1].km >= 2.5 * near[0].km && near[1].km - near[0].km >= .3);
 let quickPick = null;   // [{L, km}] when "Nothing here" isn't sure where you are
