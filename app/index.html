@@ -180,6 +180,7 @@ td.n,th.n{text-align:right}
 #toast.act{pointer-events:auto}
 #toast button{margin-left:12px;background:none;border:0;color:#7a4b00;font:inherit;font-weight:750;text-decoration:underline;cursor:pointer;padding:0}
 .quickempty{width:100%;margin-bottom:12px}
+.quickpick{border:1px solid var(--acc);border-radius:12px;padding:10px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--dim)}
 @media (min-width:700px){ main{padding-top:20px} .jarwrap{width:84px} .brushes .chips{flex-wrap:wrap} }
 </style>
@@ -531,6 +532,8 @@ function upcoming(P, d){
 function computeBets(date, Pof){
   Pof = Pof || (() => { const c = {}; return id => c[id] || (c[id] = profiles(id)); })();
   const finds = live('finds'), d = doy(date), bets = [], learn = wxLearn();
+  const allTrips = finds.filter(f => f.locationId !== OTHER_LOC), p0c = {};
+  const p0 = sid => p0c[sid] != null ? p0c[sid] : (p0c[sid] = allTrips.filter(f => hasSpecies(f, sid)).length / Math.max(1, allTrips.length));
   for(const L of live('locations').filter(hasCoords)){
     const ft = features(L.id, date);
     const trips = finds.filter(f => f.locationId === L.id);
@@ -541,7 +544,7 @@ function computeBets(date, Pof){
       if(ss < .05) continue;
       const rb = bandScore(ft && ft.rain, pr.rain), tb = bandScore(ft && ft.temp, pr.temp);
       const hits = trips.filter(f => hasSpecies(f, sid)).length;
-      const rate = trips.length ? (hits + .3) / (trips.length + 1) : .25;
+      const rate = placeRate(hits, trips.length, p0(sid));
       const wx = wxFactor(learn, an, rb, tb);
       const score = ss * wx * (.35 + .65 * Math.min(1, rate * 1.6));
       bets.push({L, sid, pr, ft, rb, tb, hits, trips: trips.length, score});
@@ -628,6 +631,10 @@ function pushWidget(){   // Android app only: hand the summary to the home-scree
    Tested on the 2022–2026 logbook (leave one year out): a real find was in the top 3 on 87 % of trips,
    vs 59 % with the old fixed windows, which hid about a third of real finds. Same in forage_predict.py. */
 const SEASON_SIGMA = 12;
+/* how often the species is found at a place, pulled towards how often it's found on all your trips until the place
+   has a few trips of its own (one lucky visit doesn't count as "found here every time"). Same in forage_predict.py. */
+const RATE_PRIOR = 2;
+const placeRate = (hits, n, p0) => (hits + RATE_PRIOR * p0) / (n + RATE_PRIOR);
 function seasonSum(d, doys){
   let s = 0;
   for(const [x, w] of doys){ const dd = Math.min(Math.abs(d - x), 366 - Math.abs(d - x)); s += w * Math.exp(-.5 * (dd / SEASON_SIGMA) ** 2); }
@@ -1015,7 +1022,8 @@ function viewLog(){
   const mode = logMode();
   let h = banner + `<div class="card">`;
   if(draft.id) h += `<div class="row between" style="margin-bottom:8px"><b>Editing entry</b><span><button class="btn small ghost danger" data-act="delFind" data-id="${draft.id}">Delete</button><button class="btn small ghost" data-act="cancelEdit">Cancel</button></span></div>`;
-  if(!draft.id) h += `<button class="btn quickempty" data-act="quickEmpty">📍 Nothing here</button>`;
+  if(quickPick) h += `<div class="quickpick"><div class="row between"><b>${t('Nothing here – which place?')}</b><button class="btn small ghost" data-act="quickCancel">Cancel</button></div><div class="small muted" style="margin:2px 0 8px">${t('Several of your places are close by. Nearest first.')}</div><div class="chips">${quickPick.map((x, i) => `<button class="chip ${i ? '' : 'on'}" data-act="quickAt" data-id="${x.L.id}">${esc(dispName(x.L))} <span class="small">${x.km < 1 ? Math.round(x.km * 1000) + ' m' : r1(x.km) + ' km'}</span></button>`).join('')}</div></div>`;
+  else if(!draft.id) h += `<button class="btn quickempty" data-act="quickEmpty">📍 Nothing here</button>`;
   h += `<div class="row"><button class="btn small" data-act="dday" data-n="-1">‹</button><label class="datepick"><span class="btn">${fmtDate(draft.date)}</span><input type="date" data-field="draftDate" value="${draft.date}" max="${today()}" aria-label="date"></label><button class="btn small" data-act="dday" data-n="1">›</button>${draft.date === today() ? '<span class="muted small">today</span>' : ''}</div>`;
   h += `<h3 style="margin-top:14px">Where</h3>`;
   const lcnt = locUse(), shownLocs = locs.filter(l => isCommonLoc(l, lcnt) || l.id === draft.locationId), rareLocs = locs.length - shownLocs.length;
@@ -1461,6 +1469,8 @@ document.addEventListener('click', async e => {
     case 'saveFind': await saveFind(false); break;
     case 'saveEmpty': await saveFind(true); break;
     case 'quickEmpty': quickEmpty(); break;
+    case 'quickCancel': quickPick = null; render(); break;
+    case 'quickAt': { const L = byId('locations', id); quickPick = null; if(L) await logEmptyAt(L, ''); else render(); break; }
     case 'cancelEdit': draft = newDraft(); keepDraft(); render(); break;
     case 'editFind': {
       const f = byId('finds', id); if(!f) return;
@@ -1707,6 +1717,9 @@ async function saveFind(empty){
 /* "Nothing here": one tap, today, at the nearest of your places (phone position). Without a position (or nowhere
    near your places) it uses the place picked on the log screen. One entry per place per day; Undo for mis-taps. */
 const QUICK_KM = 3;
+/* sure = the nearest pin is clearly nearer than the next one; otherwise ask (places can be routes or areas) */
+const sureNearest = near => near.length === 1 || (near[1].km >= 2.5 * near[0].km && near[1].km - near[0].km >= .3);
+let quickPick = null;   // [{L, km}] when "Nothing here" isn't sure where you are
 const sameDayTrip = (locId, date) => live('finds').find(f => f.locationId === locId && f.date === date);
 async function logEmptyAt(L, how){
   const d = today();
@@ -1727,9 +1740,10 @@ function quickEmpty(){
   toast(t('Finding the nearest place…'));
   navigator.geolocation.getCurrentPosition(pos => {
     const me = {id: '_me', lat: pos.coords.latitude, lon: pos.coords.longitude};
-    let best = null, bk = 1e9;
-    for(const L of live('locations')) if(hasCoords(L) && L.id !== OTHER_LOC){ const k = kmBetween(me, L); if(k < bk){ bk = k; best = L; } }
-    if(best && bk <= QUICK_KM) logEmptyAt(best, '');
+    const near = live('locations').filter(L => hasCoords(L) && L.id !== OTHER_LOC).map(L => ({L, km: kmBetween(me, L)}))
+      .filter(x => x.km <= QUICK_KM).sort((a, b) => a.km - b.km);
+    if(near.length && sureNearest(near)) logEmptyAt(near[0].L, '');
+    else if(near.length){ quickPick = near.slice(0, 6); $('#toast').classList.remove('show', 'act'); tab = 'log'; render(); window.scrollTo(0, 0); }
     else toast(t('Not within {km} km of any of your places – nothing logged', {km: QUICK_KM}));
   }, () => fallback(t('no position')), {enableHighAccuracy: false, timeout: 12000, maximumAge: 30000});
 }

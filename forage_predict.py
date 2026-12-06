@@ -299,6 +299,7 @@ def sp_sync(sp):
 
 
 LEARN_AT = 20
+RATE_PRIOR = 2  # mirrors placeRate(): a place's hit rate is pulled towards the overall one until it has a few trips
 
 
 class Model:
@@ -490,6 +491,13 @@ class Model:
         day = doy(date)
         out = []
         learn = self.wx_learn()
+        all_trips = [f for f in self.finds if f.get("locationId") != OTHER_LOC]
+        p0c = {}
+
+        def p0(sid):
+            if sid not in p0c:
+                p0c[sid] = sum(1 for f in all_trips if self.has_species(f, sid)) / max(1, len(all_trips))
+            return p0c[sid]
         for L in self.live_locs:
             if not has_coords(L):
                 continue
@@ -505,7 +513,7 @@ class Model:
                 rb, rok = band_score(ft and ft["rain"], pr["rain"])
                 tb, tok = band_score(ft and ft["temp"], pr["temp"])
                 hits = sum(1 for f in trips if self.has_species(f, sid))
-                rate = (hits + .3) / (len(trips) + 1) if trips else .25
+                rate = (hits + RATE_PRIOR * p0(sid)) / (len(trips) + RATE_PRIOR)
                 score = ss * self.wx_factor(learn, an, rb, tb) * (.35 + .65 * min(1, rate * 1.6))
                 out.append({"loc": L, "sid": sid, "pr": pr, "ft": ft, "rok": rok, "tok": tok,
                             "hits": hits, "trips": len(trips), "score": score})

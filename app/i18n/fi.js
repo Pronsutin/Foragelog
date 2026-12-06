@@ -349,4 +349,6 @@ window.FORAGE_FI = {
   'Finding the nearest place…': 'Etsitään lähintä paikkaa…',
   'no position': 'ei sijaintia',
   'Not within {km} km of any of your places – nothing logged': 'Yli {km} km päässä kaikista paikoistasi – mitään ei kirjattu',
+  'Nothing here – which place?': 'Täällä ei mitään – mikä paikka?',
+  'Several of your places are close by. Nearest first.': 'Lähellä on useita paikkojasi. Lähin ensin.',
 };
