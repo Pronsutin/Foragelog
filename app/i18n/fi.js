@@ -351,4 +351,8 @@ window.FORAGE_FI = {
   'Not within {km} km of any of your places – nothing logged': 'Yli {km} km päässä kaikista paikoistasi – mitään ei kirjattu',
   'Nothing here – which place?': 'Täällä ei mitään – mikä paikka?',
   'Several of your places are close by. Nearest first.': 'Lähellä on useita paikkojasi. Lähin ensin.',
+  '✓ Container done': '✓ Astia valmis',
+  'Closes this container. The trip is saved with Save at the bottom.': 'Sulkee tämän astian. Reissu tallentuu alhaalta Tallenna-napista.',
+  'Search entries – place, species, note, date…': 'Hae merkinnöistä – paikka, laji, muistiinpano, päivämäärä…',
+  'No entries match.': 'Ei osumia.',
 };
