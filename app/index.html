@@ -166,6 +166,13 @@ td.n,th.n{text-align:right}
 .season{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;align-items:end;height:44px;margin:4px 0 2px}
 .season i{display:block;background:var(--acc);border-radius:2px 2px 0 0;min-height:1px}
 .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
+.seasonwrap{position:relative}
+.seasonwrap .season{position:relative}
+.mstripes{position:absolute;inset:0 0 -2px 0;pointer-events:none}
+.mstripes i{position:absolute;top:0;bottom:0;background:rgba(236,239,230,.06);border-radius:2px}
+.mstripes b{position:absolute;top:0;bottom:0;border-left:1px dashed rgba(236,239,230,.14)}
+.mlabels{position:relative;height:15px;font-size:11px;color:var(--dim);margin-top:2px}
+.mlabels span{position:absolute;transform:translateX(-50%);font-variant-numeric:tabular-nums}
 .locrow{background:var(--card2);border-radius:12px;padding:10px;margin-bottom:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#f2eee2;color:#1b1305;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;max-width:90vw}
@@ -1096,6 +1103,20 @@ function viewNow(){
 }
 
 /* ---------- HISTORY ---------- */
+/* a chart over days of the year from..to, with faint stripes for every other month and month numbers under it */
+const MONTH_START = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366];
+function monthScale(from, to, inner){
+  const span = to + 1 - from; let stripes = '', labels = '';
+  for(let m = 0; m < 12; m++){
+    const a = Math.max(MONTH_START[m], from), b = Math.min(MONTH_START[m + 1], to + 1);
+    if(b <= a) continue;
+    const left = (a - from) / span * 100, width = (b - a) / span * 100;
+    if(m % 2 === 0) stripes += `<i style="left:${left}%;width:${width}%"></i>`;
+    if(MONTH_START[m] > from) stripes += `<b style="left:${left}%"></b>`;
+    if(width >= 3.5) labels += `<span style="left:${left + width / 2}%">${m + 1}</span>`;
+  }
+  return `<div class="seasonwrap"><div class="mstripes">${stripes}</div>${inner}</div><div class="mlabels">${labels}</div>`;
+}
 function recordsCardHTML(){
   const recs = live('records'); if(!recs.length) return '';
   const best = recordBest(), bySp = {};
@@ -1135,7 +1156,7 @@ function viewHistory(){
     for(const id of ids){
       const t = tot[id]; const mx = Math.max(...Object.values(t.w));
       let bars = ''; for(let w = wmin; w <= wmax; w++) bars += `<i style="height:${Math.round(100 * (t.w[w] || 0) / mx)}%;${spBg(id)}"></i>`;
-      h += `<div style="margin:10px 0 4px"><div class="row between"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${tr('{n} trips', {n: t.n})}</span></div><div class="season">${bars}</div><div class="axis"><span>${doyLabel(wmin * 7 + 1)}</span><span>${doyLabel(wmax * 7 + 7)}</span></div></div>`;
+      h += `<div style="margin:10px 0 4px"><div class="row between"><b>${dot(id)}${esc(spName(id))}</b><span>${r1(t.l)} L · ${tr('{n} trips', {n: t.n})}</span></div>${monthScale(wmin * 7 + 1, wmax * 7 + 7, `<div class="season">${bars}</div>`)}</div>`;
     }
   }
   h += `</div>`;
@@ -1280,9 +1301,9 @@ function viewSetup(){
   const lcnt = locUse();
   const locAll = live('locations').sort((a, b) => (a.id === OTHER_LOC) - (b.id === OTHER_LOC) || a.name.localeCompare(b.name));
   h += secOpen('loc', 'Locations', locAll.length === 1 ? t('1 place') : t('{n} places', {n: locAll.length})) + `<div class="small muted" style="margin-bottom:8px">A rough position is enough – weather is taken from a ~10 km grid. Tip: paste "60.21, 24.95" into the latitude box. Ticked places have their own button on the log screen; the rest are behind “More…”. Places with 3+ trips are ticked unless you untick them.</div>
-    <input data-field="locFilter" placeholder="Filter places…" style="margin-bottom:8px" autocomplete="off">`;
+    <div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><input data-field="locFilter" placeholder="Filter places…" autocomplete="off" style="flex:1"><button class="btn" style="flex:none" data-act="addLoc">+ Add location</button></div>`;
   const locNew = locAll.filter(L => freshIds.has(L.id)), locOld = locAll.filter(L => !freshIds.has(L.id));
-  for(const [title, list] of [['On the log screen', locOld.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locOld.filter(L => !isCommonLoc(L, lcnt))], ['New', locNew]]){
+  for(const [title, list] of [['New', locNew], ['On the log screen', locOld.filter(L => isCommonLoc(L, lcnt))], ['Behind “More…” search', locOld.filter(L => !isCommonLoc(L, lcnt))]]){
   if(title === 'New' && !list.length) continue;
   h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${t(title)} (${list.length})`}</div>`;
   for(const L of list){
@@ -1293,7 +1314,7 @@ function viewSetup(){
       <div class="row between" style="margin-top:6px"><button class="btn small" data-act="gps" data-id="${L.id}">📍 Use my position</button>${L.id !== OTHER_LOC ? `<button class="btn small ${L.home ? 'primary' : 'ghost'}" data-act="setHome" data-id="${L.id}">${L.home ? '🏠 Home' : '🏠 Set as home'}</button>` : ''}${isNum(L.lat) && isNum(L.lon) ? `<a class="small muted" href="https://www.openstreetmap.org/?mlat=${L.lat}&mlon=${L.lon}#map=12/${L.lat}/${L.lon}" target="_blank" rel="noopener">map ↗</a>` : ''}<button class="btn small ghost danger" data-act="del" data-col="locations" data-id="${L.id}">Delete</button>${freshIds.has(L.id) ? `<button class="btn small primary" data-act="doneNew" data-id="${L.id}">Done</button>` : ''}</div></div>`;
   }
   }
-  h += `<button class="btn" data-act="addLoc">+ Add location</button></details>`;
+  h += `</details>`;
 
   h += secOpen('cont', 'Containers', `${live('containers').filter(c => !c.system).length}`);
   for(const c of live('containers').filter(c => !c.system)) h += `<div class="locrow"><div class="row" style="flex-wrap:nowrap"><input style="flex:1" data-field="cont.name" data-id="${c.id}" value="${esc(dispName(c))}"><input style="width:70px" inputmode="decimal" data-field="cont.liters" data-id="${c.id}" value="${c.liters}"><span class="muted">L</span><button class="btn small ghost danger" data-act="del" data-col="containers" data-id="${c.id}">✕</button></div>
@@ -1303,9 +1324,9 @@ function viewSetup(){
   const cnt = spUse();
   const spAll = live('species').sort((a, b) => a.name.localeCompare(b.name));
   const spNew = spAll.filter(s => freshIds.has(s.id)), spOld = spAll.filter(s => !freshIds.has(s.id));
-  const groups = [['On the log screen', spOld.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spOld.filter(s => !isCommon(s, cnt))], ['New', spNew]];
+  const groups = [['New', spNew], ['On the log screen', spOld.filter(s => isCommon(s, cnt))], ['Behind “More…” search', spOld.filter(s => !isCommon(s, cnt))]];
   h += secOpen('sp', 'Species', t('{n} species', {n: spAll.length})) + `<div class="small muted" style="margin-bottom:8px">Species you find all the time get their own button on the log screen; the rest are one search away. Built-in species and anything you've logged 3+ times are on the log screen unless you untick them.</div>
-    <input data-field="spFilter" placeholder="Filter species…" style="margin-bottom:8px" autocomplete="off">`;
+    <div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><input data-field="spFilter" placeholder="Filter species…" autocomplete="off" style="flex:1"><button class="btn" style="flex:none" data-act="addSp">+ Add species</button></div>`;
   for(const [title, list] of groups){
     if(title === 'New' && !list.length) continue;
     h += `<div class="small muted" style="margin:10px 0 6px;font-weight:650">${title === 'New' ? '<span class="near">New – stays here until you tap Done</span>' : `${t(title)} (${list.length})`}</div>`;
@@ -1313,7 +1334,7 @@ function viewSetup(){
     <label class="row small" style="margin-top:6px;gap:8px"><input type="checkbox" data-field="sp.common" data-id="${s.id}" ${isCommon(s, cnt) ? 'checked' : ''}> On log screen <span class="muted">· ${t('logged {n}×', {n: cnt[s.id] || 0})}</span></label>
     ${lookRowHTML(s)}</div>`;
   }
-  h += `<button class="btn" data-act="addSp">+ Add species</button></details>`;
+  h += `</details>`;
 
   h += `<div class="card"><h3>Home sync</h3><div class="small muted">Runs against the small sync server on your home computer. Syncs automatically whenever this device can reach it; works fine offline otherwise.</div>
     <label class="f">Server address</label><input data-field="syncUrl" value="${esc(M.syncUrl || '')}" placeholder="http://192.168.1.20:8765">
