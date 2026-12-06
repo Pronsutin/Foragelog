@@ -355,4 +355,5 @@ window.FORAGE_FI = {
   'Closes this container. The trip is saved with Save at the bottom.': 'Sulkee tämän astian. Reissu tallentuu alhaalta Tallenna-napista.',
   'Search entries – place, species, note, date…': 'Hae merkinnöistä – paikka, laji, muistiinpano, päivämäärä…',
   'No entries match.': 'Ei osumia.',
+  'Framed = found at this place, listed first.': 'Kehystetty = löytynyt juuri tästä paikasta, listattu ensin.',
 };

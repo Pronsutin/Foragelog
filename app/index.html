@@ -180,6 +180,8 @@ td.n,th.n{text-align:right}
 #toast.act{pointer-events:auto}
 #toast button{margin-left:12px;background:none;border:0;color:#7a4b00;font:inherit;font-weight:750;text-decoration:underline;cursor:pointer;padding:0}
 .quickempty{width:100%;margin-bottom:12px}
+table.prof tr.here{outline:1.5px solid var(--acc);outline-offset:-2px;background:rgba(232,163,61,.07)}
+table.prof tr.here td{border-bottom-color:transparent}
 .quickpick{border:1px solid var(--acc);border-radius:12px;padding:10px 12px;margin-bottom:12px}
 .empty{padding:20px;text-align:center;color:var(--dim)}
 @media (min-width:700px){ main{padding-top:20px} .jarwrap{width:84px} .brushes .chips{flex-wrap:wrap} }
@@ -1181,17 +1183,20 @@ function viewNow(){
   h += `</table><div class="small muted" style="margin-top:6px">Rain over the 14 days and mean temperature over the 7 days up to that day, the weather on the day itself, and each place's best bet that day.</div></div>`;
 
   const P = Pof(profLoc);
-  const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => P[a].season.p50 - P[b].season.p50);
+  // species found at this very place first (framed), then the rest of the area; each group in season order
+  const hereTrips = live('finds').filter(f => f.locationId === profLoc), hereHits = {};
+  for(const f of hereTrips) for(const sid of Object.keys(tally(f))) hereHits[sid] = (hereHits[sid] || 0) + 1;
+  const ids = Object.keys(P).filter(id => P[id].near).sort((a, b) => (!hereHits[a]) - (!hereHits[b]) || P[a].season.p50 - P[b].season.p50);
   h += `<div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">What your log says</h3><select data-field="profLoc" style="width:auto;max-width:55%">${locs.filter(hasCoords).map(L => `<option value="${L.id}" ${L.id === profLoc ? 'selected' : ''}>${t('around {place}', {place: esc(dispName(L))})}</option>`).join('')}</select></div>`;
   if(!ids.length) h += `<div class="muted">${t('No finds within ~200 km of {place} yet.', {place: esc(locName(profLoc))})}</div></div>`;
   if(ids.length){
     h += `<table class="prof"><tr><th>Species</th><th>Season</th><th class="n">Rain 14 d</th><th class="n">Temp 7 d</th></tr>`;
     for(const id of ids){
       const p = P[id];
-      h += `<tr><td>${dot(id)}${esc(spName(id))}<div class="muted small">${t('{n} finds', {n: p.near})}${p.far ? ` <span title="far away, count little">${t('(+{n} far)', {n: p.far})}</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">${t('peak ~{date}', {date: doyLabel(p.season.p50)})}</span></td>
+      h += `<tr class="${hereHits[id] ? 'here' : ''}"><td>${dot(id)}${esc(spName(id))}${hereHits[id] ? `<div class="small near">${t('found here {hits}/{trips} trips', {hits: hereHits[id], trips: hereTrips.length})}</div>` : ''}<div class="muted small">${t('{n} finds', {n: p.near})}${p.far ? ` <span title="far away, count little">${t('(+{n} far)', {n: p.far})}</span>` : ''}</div></td><td><span class="nw">${doyLabel(p.season.p10)} –</span> <span class="nw">${doyLabel(p.season.p90)}</span><br><span class="muted nw">${t('peak ~{date}', {date: doyLabel(p.season.p50)})}</span></td>
         <td class="n">${p.rain && p.rain.n >= 3 ? Math.round(p.rain.p25) + '–' + Math.round(p.rain.p75) + ' mm' : '<span class="muted">–</span>'}</td><td class="n">${p.temp && p.temp.n >= 3 ? r1(p.temp.p25) + '–' + r1(p.temp.p75) + ' °C' : '<span class="muted">–</span>'}</td></tr>`;
     }
-    h += `</table><div class="small muted" style="margin-top:6px">Ranges are the middle half of your finds (25th–75th percentile).</div></div>`;
+    h += `</table><div class="small muted" style="margin-top:6px">${Object.keys(hereHits).length ? t('Framed = found at this place, listed first.') + ' ' : ''}${t('Ranges are the middle half of your finds (25th–75th percentile).')}</div></div>`;
   }
   return h;
 }
